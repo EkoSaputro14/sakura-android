@@ -62,9 +62,13 @@ static void report_threads() {
         } else if (lk.owns_lock() && in(g_addr_waiters, t.get())) {
             state = "waits on address";
             on = t->wait_addr;
+        } else if (lk.owns_lock() && in(g_sync_waiters, t.get())) {
+            state = "waits on sync";
         }
-        log("hang: thread %llx (handle %x, entry %s): %s %llx", (unsigned long long)t->id, t->handle,
-            describe(t->entry).c_str(), state, (unsigned long long)on);
+        const char* h = t->hle.load(std::memory_order_relaxed);
+        log("hang: thread %llx (handle %x, entry %s): %s %llx (last_svc %#x at %s%s%s)",
+            (unsigned long long)t->id, t->handle, describe(t->entry).c_str(), state, (unsigned long long)on,
+            t->last_svc, describe(t->last_pc).c_str(), h ? ", hle " : "", h ? h : "");
         if (on && std::strcmp(state, "waits for mutex") == 0)
             log("  mutex word %08x (owner handle %x)", load32(on), load32(on) & ~kHandleWaitMask);
         backtrace(t->ctx);
@@ -118,7 +122,7 @@ static void watchdog(void*) {
             reported = false;
             continue;
         }
-        if (f && !reported && now - since > 5'000'000'000ull) {
+        if (!reported && now - since > 5'000'000'000ull) {
             reported = true;
             log("hang: no frame for 5 s after frame %llu; threads (two samples, 1 s apart):", (unsigned long long)f);
             report_threads();

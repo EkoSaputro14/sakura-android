@@ -31,6 +31,8 @@ struct KThread : KObject {
     uint32_t tick_spins = 0;
     int prio = 44, core = 0;
     std::atomic<const char*> hle{nullptr};  // the HLE function it is in (for the stall report), null in guest code
+    uint64_t last_pc = 0;
+    uint32_t last_svc = 0;
     bool started = false, exited = false, cancel = false;
     // wait state (under the kernel lock)
     bool wake = false;

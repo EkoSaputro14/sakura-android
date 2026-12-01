@@ -992,6 +992,11 @@ public class Launcher extends Activity {
                 sb.append("\n=== nx.log.prev").append(nxLogPrev.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
                 sb.append(tail(nxLogPrev, LOG_TAIL));
             }
+            File nvnTrace = new File(dataDir(), "nvn_trace.txt");
+            if (nvnTrace.canRead()) {
+                sb.append("\n=== nvn_trace.txt").append(nvnTrace.length() > LOG_TAIL ? " (its last MB)" : "").append(" ===\n");
+                sb.append(tail(nvnTrace, LOG_TAIL));
+            }
             try (FileWriter w = new FileWriter(out)) {
                 w.write(sb.toString());
             }

@@ -437,6 +437,10 @@ static void write_meminfo(uint64_t p, const VmInfo& v) {
 }
 
 static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
+    if (t_self) {
+        t_self->last_pc = pc;
+        t_self->last_svc = imm;
+    }
     if (g_trace) log("svc %#x from %s", imm, describe(pc).c_str());
     uint32_t rc = 0;
     switch (imm) {
