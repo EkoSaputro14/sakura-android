@@ -507,12 +507,14 @@ void game::after_init() {
         for (size_t k = 0; k < sdk->info->symbol_count; k++) {
             const Symbol& s = sdk->info->symbols[k];
             if (s.imported || !s.name) continue;
-            if (std::strncmp(s.name, "_ZN2nn2fs", 9) != 0 && std::strncmp(s.name, "_ZN2nn3hid", 10) != 0) continue;
+            if (std::strncmp(s.name, "_ZN2nn2fs", 9) != 0 && std::strncmp(s.name, "_ZN2nn3hid", 10) != 0 &&
+                std::strncmp(s.name, "_ZN2nn2vi", 9) != 0)
+                continue;
             if (HleFn fn = hle_lookup(s.name)) {
                 if (hook_function(sdk->base + s.value, fn)) hooked++;
             }
         }
-        log("sakura: hooked %zu sdk nn::fs functions", hooked);
+        log("sakura: hooked %zu sdk nn::fs/hid/vi functions", hooked);
     }
 }
 

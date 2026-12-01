@@ -151,9 +151,17 @@ void nvnDeviceGetCurrentTimestampInNanoseconds(CPU& c) {
     c.x[0] = plat::monotonic_ns();
 }
 
+void nvnQueueBuilderGetMemorySize(CPU& c) {
+    uint64_t qb = c.x[0];
+    uint64_t sz = nvn::driver(c, "nvnQueueBuilderGetMemorySize", {qb});
+    if (sz < 0x10000) sz = 0x200000;
+    c.x[0] = sz;
+}
+
 void nvnQueueBuilderGetQueueMemorySize(CPU& c) {
     uint64_t qb = c.x[0];
     uint64_t sz = nvn::driver(c, "nvnQueueBuilderGetQueueMemorySize", {qb});
+    if (sz < 0x10000) sz = nvn::driver(c, "nvnQueueBuilderGetMemorySize", {qb});
     if (sz < 0x10000) sz = 0x200000;
     c.x[0] = sz;
 }
@@ -209,6 +217,7 @@ bool clip_z_minus_one() { return g_depth_mode.load(std::memory_order_relaxed) ==
 NX_HLE("nvnDeviceInitialize", nvnDeviceInitialize);
 NX_HLE("nvnDeviceFinalize", nvnDeviceFinalize);
 NX_HLE("nvnDeviceGetCurrentTimestampInNanoseconds", nvnDeviceGetCurrentTimestampInNanoseconds);
+NX_HLE("nvnQueueBuilderGetMemorySize", nvnQueueBuilderGetMemorySize);
 NX_HLE("nvnQueueBuilderGetQueueMemorySize", nvnQueueBuilderGetQueueMemorySize);
 NX_HLE("nvnDeviceGetInteger", nvnDeviceGetInteger);
 NX_HLE("nvnDeviceRegisterFastClearColor", nvnDeviceRegisterFastClear);

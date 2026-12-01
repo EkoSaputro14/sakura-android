@@ -81,12 +81,18 @@ std::shared_ptr<Service> common_state_getter() {
             c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
             return 0u;
         };
+        s.cmds[62] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // GetHdcpAuthenticationState
+        s.cmds[63] = [](IpcCtx& c) {                                     // GetHdcpAuthenticationStateChangeEvent
+            c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
+            return 0u;
+        };
+        s.cmds[80] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // GetOperationModeSystemInfo
+        s.cmds[900] = [](IpcCtx&) { return 0u; };                        // SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled
     });
 }
 
 std::shared_ptr<Service> self_controller() {
     return svc("ISelfController", [](Service& s) {
-        s.cmds[40] = [](IpcCtx& c) { c.push<uint64_t>(1); return 0u; };  // CreateManagedDisplayLayer
         s.cmds[0] = [](IpcCtx&) { return 0u; };                             // Exit
         s.cmds[9] = [](IpcCtx& c) {  // GetLibraryAppletLaunchableEvent: signaled, a library applet can be launched
             auto e = std::make_shared<EventState>();
@@ -94,8 +100,22 @@ std::shared_ptr<Service> self_controller() {
             c.out_copy.push_back(event_handle(e));
             return 0u;
         };
+        s.cmds[11] = [](IpcCtx&) { return 0u; };                            // SetOperationModeChangedNotification
+        s.cmds[12] = [](IpcCtx&) { return 0u; };                            // SetPerformanceModeChangedNotification
+        s.cmds[13] = [](IpcCtx&) { return 0u; };                            // SetFocusHandlingMode
+        s.cmds[14] = [](IpcCtx&) { return 0u; };                            // SetRestartMessageEnabled
+        s.cmds[16] = [](IpcCtx&) { return 0u; };                            // SetOutOfFocusSuspendingEnabled
+        s.cmds[40] = [](IpcCtx& c) { c.push<uint64_t>(1); return 0u; };     // CreateManagedDisplayLayer
+        s.cmds[44] = [](IpcCtx& c) {                                        // CreateManagedDisplaySeparableLayer
+            c.push<uint64_t>(1);
+            c.push<uint64_t>(2);
+            return 0u;
+        };
         s.cmds[62] = [](IpcCtx&) { return 0u; };                            // SetIdleTimeDetectionExtension
-        for (uint32_t cmd : {19u, 50u, 71u, 110u})                           // AccumulatedSuspendedTickChangedEvent etc.
+        s.cmds[63] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };     // GetIdleTimeDetectionExtension
+        s.cmds[90] = [](IpcCtx& c) { c.push<uint64_t>(0); return 0u; };     // GetAccumulatedSuspendedTickValue
+        // Event-returning commands (91 = GetAccumulatedSuspendedTickChangedEvent).
+        for (uint32_t cmd : {19u, 50u, 71u, 91u, 110u})
             s.cmds[cmd] = [](IpcCtx& c) {
                 c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
                 return 0u;
@@ -106,6 +126,7 @@ std::shared_ptr<Service> self_controller() {
 std::shared_ptr<Service> window_controller() {
     return svc("IWindowController", [](Service& s) {
         s.cmds[1] = [](IpcCtx& c) { c.push<uint64_t>(0x51); return 0u; };  // GetAppletResourceUserId
+        s.cmds[10] = [](IpcCtx&) { return 0u; };                           // AcquireForegroundRights
     });
 }
 

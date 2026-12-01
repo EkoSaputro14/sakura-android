@@ -420,9 +420,14 @@ bool pc_relative(uint32_t w) {
 
 bool is_adrp(uint32_t w) { return (w & 0x9F000000u) == 0x90000000u; }
 bool is_b(uint32_t w) { return (w & 0xFC000000u) == 0x14000000u; }
+bool is_cbz_cbnz(uint32_t w) { return (w & 0x7E000000u) == 0x34000000u; }
 uint64_t b_target(uint32_t w, uint64_t from) {
     int64_t imm26 = int64_t(int32_t(w << 6) >> 6);
     return from + uint64_t(imm26 << 2);
+}
+uint64_t cbz_target(uint32_t w, uint64_t from) {
+    int64_t imm19 = int64_t(int32_t((w >> 5) << 13)) >> 13;
+    return from + uint64_t(imm19 << 2);
 }
 
 uint32_t relocate_adrp(uint32_t w, uint64_t from, uint64_t to) {
@@ -734,7 +739,7 @@ uint64_t hook(uint64_t addr, HleFn fn) {
         return 0;
     }
     const uint32_t first = ld<uint32_t>(addr);
-    if (pc_relative(first) && !is_adrp(first) && !is_b(first)) {
+    if (pc_relative(first) && !is_adrp(first) && !is_b(first) && !is_cbz_cbnz(first)) {
         log("nce: hook at %s: its first instruction %08x depends on its address", describe(addr).c_str(), first);
         return 0;
     }
@@ -744,12 +749,13 @@ uint64_t hook(uint64_t addr, HleFn fn) {
         return 0;
     }
     Region& r = *selected;
-    if (is_b(first)) {
-        int64_t d = int64_t(b_target(first, addr) - r.cur);
-        if ((d & 3) || d < -(int64_t(1) << 27) || d >= (int64_t(1) << 27)) {
-            log("nce: hook at %s: branch target out of range", describe(addr).c_str());
-            return 0;
-        }
+    if (is_b(first) && !branch_in_range(r.cur, b_target(first, addr))) {
+        log("nce: hook at %s: branch target out of range", describe(addr).c_str());
+        return 0;
+    }
+    if (is_cbz_cbnz(first) && !branch_in_range(r.cur + 4, cbz_target(first, addr))) {
+        log("nce: hook at %s: cbz/cbnz target out of range", describe(addr).c_str());
+        return 0;
     }
     const uint32_t index = g_hook_count.load();
     if (index >= kMaxHooks) return 0;
@@ -762,6 +768,12 @@ uint64_t hook(uint64_t addr, HleFn fn) {
     uint64_t original;
     if (is_b(first)) {
         original = r.emit(b_to(r.cur, b_target(first, addr)));
+    } else if (is_cbz_cbnz(first)) {
+        // Inverted cbz/cbnz skips the next instruction (b target) to reach b addr+4.
+        const uint32_t inv = ((first ^ 0x01000000u) & 0xFF00001Fu) | (2u << 5);
+        original = r.emit(inv);
+        r.emit(b_to(r.cur, cbz_target(first, addr)));
+        r.emit(b_to(r.cur, addr + 4));
     } else {
         original = r.emit(is_adrp(first) ? relocate_adrp(first, addr, r.cur) : first);
         r.emit(b_to(r.cur, addr + 4));

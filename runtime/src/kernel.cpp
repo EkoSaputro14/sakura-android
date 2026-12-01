@@ -331,11 +331,37 @@ static uint32_t svc_signal_to_address(uint64_t addr, uint32_t type, int32_t valu
 }
 
 static uint32_t svc_wait_synchronization(CPU& c, uint64_t handles, int32_t count, int64_t timeout) {
+    if (g_frame.load(std::memory_order_relaxed) == 0) {
+        static thread_local uint64_t s_last_lr = 0;
+        static thread_local uint32_t s_spins = 0;
+        static thread_local bool s_dumped = false;
+        if (c.x[30] == s_last_lr) {
+            if (++s_spins == 100000 && !s_dumped) {
+                s_dumped = true;
+                uint32_t h0 = count > 0 && handles ? ld<uint32_t>(handles) : 0;
+                log("svcWaitSync boot spin: count=%d h0=%#x timeout=%lld lr=%s", count, h0, (long long)timeout,
+                    describe(c.x[30]).c_str());
+                backtrace(c);
+            }
+        } else {
+            s_last_lr = c.x[30];
+            s_spins = 0;
+            s_dumped = false;
+        }
+    }
     std::unique_lock lk(g_k);
     std::vector<std::shared_ptr<KObject>> objs;
     for (int i = 0; i < count; i++) {
-        auto o = handle_get(ld<uint32_t>(handles + 4 * i));
-        if (!o) return 0xE401;  // invalid handle
+        uint32_t h = ld<uint32_t>(handles + 4 * i);
+        auto o = handle_get(h);
+        if (!o) {
+            static std::atomic<uint32_t> s_invalid_logs{0};
+            if (s_invalid_logs.fetch_add(1, std::memory_order_relaxed) < 8) {
+                log("svcWaitSync: invalid handle %#x (idx %d/%d, timeout %lld, lr %s)", h, i, count,
+                    (long long)timeout, describe(c.x[30]).c_str());
+            }
+            return 0xE401;  // invalid handle
+        }
         objs.push_back(o);
     }
     auto ready = [&]() -> int {

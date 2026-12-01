@@ -1,10 +1,13 @@
 // nn::vi (display/layers) and nv:: (graphics driver setup) at the API level. The layer is the platform's window
 // (Win32 window / Android surface); its handle is the "native window" the game hands to vkCreateViSurfaceNN, which
 // the Vulkan bridge turns into the platform's surface.
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include <nx/runtime.h>
 
@@ -31,10 +34,46 @@ namespace {
 constexpr uint64_t kFakeDisplay = kKernelBase - 0x1000;  // opaque pointers, never dereferenced by the game
 constexpr uint64_t kFakeLayer = kKernelBase - 0x2000;
 
+std::pair<int32_t, int32_t> display_resolution() {
+    static const std::pair<int32_t, int32_t> res = [] {
+        const bool handheld = std::getenv("NX_HANDHELD") != nullptr;
+        uint32_t w = handheld ? 1280 : 1920, h = handheld ? 720 : 1080, rw = 0, rh = 0;
+        if (const char* e = std::getenv("NX_RENDER_RES");
+            e && std::sscanf(e, "%ux%u", &rw, &rh) == 2 && rw >= 320 && rh >= 180)
+            w = rw, h = rh;
+        return std::pair<int32_t, int32_t>{int32_t(w), int32_t(h)};
+    }();
+    return res;
+}
+
 void ok(CPU& c) { c.x[0] = 0; }
 
 void OpenDefaultDisplay(CPU& c) {
     st<uint64_t>(c.x[0], kFakeDisplay);
+    c.x[0] = 0;
+}
+
+void ListDisplays(CPU& c) {  // int ListDisplays(DisplayInfo* out, int count)
+    uint64_t out = c.x[0];
+    int32_t count = int32_t(c.x[1]);
+    if (!out || count <= 0) {
+        c.x[0] = 0;
+        return;
+    }
+    auto [w, h] = display_resolution();
+    std::memset(reinterpret_cast<void*>(out), 0, 0x60);
+    std::strcpy(reinterpret_cast<char*>(out), "Default");
+    st<uint8_t>(out + 0x40, 1);         // hasLayerLimit
+    st<int64_t>(out + 0x48, 1);         // layerCountMax
+    st<int64_t>(out + 0x50, int64_t(w));
+    st<int64_t>(out + 0x58, int64_t(h));
+    c.x[0] = 1;
+}
+
+void GetDisplayResolution(CPU& c) {  // Result GetDisplayResolution(int* w, int* h, const Display*)
+    auto [w, h] = display_resolution();
+    if (c.x[0]) st<int32_t>(c.x[0], w);
+    if (c.x[1]) st<int32_t>(c.x[1], h);
     c.x[0] = 0;
 }
 
@@ -48,6 +87,11 @@ void CreateLayer(CPU& c) {
 
 void GetNativeWindow(CPU& c) {  // (void** out, Layer*)
     st<uint64_t>(c.x[0], uint64_t(plat::create_window()));
+    c.x[0] = 0;
+}
+
+void GetLatestFrameNumber(CPU& c) {  // Result GetLatestFrameNumber(uint64_t* out, const Layer*)
+    if (c.x[0]) st<uint64_t>(c.x[0], g_frame.load(std::memory_order_relaxed));
     c.x[0] = 0;
 }
 
@@ -87,9 +131,24 @@ void GetDisplayVsyncEvent(CPU& c) {  // (os::SystemEventType*, Display*)
 }  // namespace
 
 NX_HLE("_ZN2nn2vi10InitializeEv", ok);
+NX_HLE("_ZN2nn2vi8FinalizeEv", ok);
 NX_HLE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE", OpenDefaultDisplay);
+NX_HLE("_ZN2nn2vi11OpenDisplayEPPNS0_7DisplayEPKc", OpenDefaultDisplay);
+NX_HLE("_ZN2nn2vi12CloseDisplayEPNS0_7DisplayE", ok);
+NX_HLE("_ZN2nn2vi12ListDisplaysEPNS0_11DisplayInfoEi", ListDisplays);
+NX_HLE("_ZN2nn2vi20GetDisplayResolutionEPiS0_PKNS0_7DisplayE", GetDisplayResolution);
+NX_HLE("_ZN2nn2vi20GetDisplayResolutionEPiS0_PNS0_7DisplayE", GetDisplayResolution);
 NX_HLE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", CreateLayer);
+NX_HLE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayEii", CreateLayer);
+NX_HLE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayEiiff", CreateLayer);
+NX_HLE("_ZN2nn2vi12DestroyLayerEPNS0_5LayerE", ok);
+NX_HLE("_ZN2nn2vi19SetLayerScalingModeEPNS0_5LayerENS0_11ScalingModeE", ok);
+NX_HLE("_ZN2nn2vi18SetLayerVisibilityEPNS0_5LayerEb", ok);
+NX_HLE("_ZN2nn2vi12SetLayerSizeEPNS0_5LayerEii", ok);
+NX_HLE("_ZN2nn2vi16SetLayerPositionEPNS0_5LayerEff", ok);
 NX_HLE("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", GetNativeWindow);
+NX_HLE("_ZN2nn2vi20GetLatestFrameNumberEPmPKNS0_5LayerE", GetLatestFrameNumber);
+NX_HLE("_ZN2nn2vi20GetLatestFrameNumberEPmPNS0_5LayerE", GetLatestFrameNumber);
 NX_HLE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", GetDisplayVsyncEvent);
 NX_HLE("_ZN2nv20SetGraphicsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", nv_noop);
 NX_HLE("_ZN2nv28SetGraphicsDevtoolsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", nv_noop);

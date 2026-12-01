@@ -71,6 +71,9 @@ static void report_threads() {
             t->last_svc, describe(t->last_pc).c_str(), h ? ", hle " : "", h ? h : "");
         if (on && std::strcmp(state, "waits for mutex") == 0)
             log("  mutex word %08x (owner handle %x)", load32(on), load32(on) & ~kHandleWaitMask);
+        if (std::strcmp(state, "running (guest code or a host call)") == 0)
+            log("  regs x0=%llx x1=%llx x2=%llx x3=%llx", (unsigned long long)t->ctx.x[0],
+                (unsigned long long)t->ctx.x[1], (unsigned long long)t->ctx.x[2], (unsigned long long)t->ctx.x[3]);
         backtrace(t->ctx);
     }
 }
