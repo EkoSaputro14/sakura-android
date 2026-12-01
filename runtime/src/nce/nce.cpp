@@ -419,6 +419,11 @@ bool pc_relative(uint32_t w) {
 }
 
 bool is_adrp(uint32_t w) { return (w & 0x9F000000u) == 0x90000000u; }
+bool is_b(uint32_t w) { return (w & 0xFC000000u) == 0x14000000u; }
+uint64_t b_target(uint32_t w, uint64_t from) {
+    int64_t imm26 = int64_t(int32_t(w << 6) >> 6);
+    return from + uint64_t(imm26 << 2);
+}
 
 uint32_t relocate_adrp(uint32_t w, uint64_t from, uint64_t to) {
     uint32_t immlo = (w >> 29) & 3u, immhi = (w >> 5) & 0x7FFFFu;
@@ -729,26 +734,38 @@ uint64_t hook(uint64_t addr, HleFn fn) {
         return 0;
     }
     const uint32_t first = ld<uint32_t>(addr);
-    if (pc_relative(first) && !is_adrp(first)) {
+    if (pc_relative(first) && !is_adrp(first) && !is_b(first)) {
         log("nce: hook at %s: its first instruction %08x depends on its address", describe(addr).c_str(), first);
         return 0;
     }
-    const uint32_t index = g_hook_count.load();
-    if (index >= kMaxHooks) return 0;
-    g_hooks[index] = fn;
-    g_hook_count.store(index + 1);
-
     Region* selected = region_for_site(it->second, addr);
     if (!selected) {
         log("nce: hook at %s: no in-range stub pool", describe(addr).c_str());
         return 0;
     }
     Region& r = *selected;
+    if (is_b(first)) {
+        int64_t d = int64_t(b_target(first, addr) - r.cur);
+        if ((d & 3) || d < -(int64_t(1) << 27) || d >= (int64_t(1) << 27)) {
+            log("nce: hook at %s: branch target out of range", describe(addr).c_str());
+            return 0;
+        }
+    }
+    const uint32_t index = g_hook_count.load();
+    if (index >= kMaxHooks) return 0;
+    g_hooks[index] = fn;
+    g_hook_count.store(index + 1);
+
     const uint64_t from = r.cur;
     if (!protect(r.base, kRegionSize, PROT_READ | PROT_WRITE | PROT_EXEC))
         protect(r.base, kRegionSize, PROT_READ | PROT_WRITE);
-    const uint64_t original = r.emit(is_adrp(first) ? relocate_adrp(first, addr, r.cur) : first);
-    r.emit(b_to(r.cur, addr + 4));
+    uint64_t original;
+    if (is_b(first)) {
+        original = r.emit(b_to(r.cur, b_target(first, addr)));
+    } else {
+        original = r.emit(is_adrp(first) ? relocate_adrp(first, addr, r.cur) : first);
+        r.emit(b_to(r.cur, addr + 4));
+    }
     const uint64_t stub = r.emit(kPushX16X17);
     r.emit(movz_w16(index));
     r.emit(movk_w16_hi(0x4000));

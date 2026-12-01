@@ -205,8 +205,54 @@ void noop(CPU& c) { c.x[0] = 0; }
 
 // TouchScreenState<N>: {int64 samplingNumber; int32 count; int32 reserved; TouchState touches[N]}. No touches.
 void GetTouchScreenState(CPU& c) {
+    if (!c.x[0]) return;
     st<int64_t>(c.x[0], int64_t(g_sampling));
     st<int32_t>(c.x[0] + 8, 0);
+    st<int32_t>(c.x[0] + 12, 0);
+}
+
+void GetTouchScreenStates(CPU& c) {  // int GetTouchScreenStates<N>(TouchScreenState<N>* out, int count)
+    uint64_t out = c.x[0];
+    int32_t count = int32_t(c.x[1]);
+    if (out && count > 0) {
+        st<int64_t>(out, int64_t(g_sampling));
+        st<int32_t>(out + 8, 0);
+        st<int32_t>(out + 12, 0);
+        c.x[0] = 1;
+    } else {
+        c.x[0] = 0;
+    }
+}
+
+void GetTouchScreenStatesDetail(CPU& c) {  // Result detail::GetTouchScreenStates<N>(int* outCount, TouchScreenState<N>* out, int count)
+    uint64_t out_count = c.x[0];
+    uint64_t out = c.x[1];
+    int32_t count = int32_t(c.x[2]);
+    int32_t written = 0;
+    if (out && count > 0) {
+        st<int64_t>(out, int64_t(g_sampling));
+        st<int32_t>(out + 8, 0);
+        st<int32_t>(out + 12, 0);
+        written = 1;
+    }
+    if (out_count) st<int32_t>(out_count, written);
+    c.x[0] = 0;
+}
+
+void GetKeyboardStates(CPU& c) {  // int GetKeyboardStates(KeyboardState* out, int count)
+    if (!c.x[0] || int32_t(c.x[1]) < 1) {
+        c.x[0] = 0;
+        return;
+    }
+    std::memset(reinterpret_cast<void*>(c.x[0]), 0, 0x30);
+    st<int64_t>(c.x[0], int64_t(g_sampling));
+    c.x[0] = 1;
+}
+
+void GetMouseState(CPU& c) {  // void GetMouseState(MouseState* out)
+    if (!c.x[0]) return;
+    std::memset(reinterpret_cast<void*>(c.x[0]), 0, 0x28);
+    st<int64_t>(c.x[0], int64_t(g_sampling));
 }
 
 void populate_sixaxis(uint64_t s) {
@@ -329,6 +375,12 @@ NX_HLE("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19Si
 NX_HLE("_ZN2nn3hid21InitializeTouchScreenEv", noop);
 NX_HLE("_ZN2nn3hid19GetTouchScreenStateILm16EEEvPNS0_16TouchScreenStateIXT_EEE", GetTouchScreenState);
 NX_HLE("_ZN2nn3hid19GetTouchScreenStateILm1EEEvPNS0_16TouchScreenStateIXT_EEE", GetTouchScreenState);  // NieR (SDK 12)
+NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm16EEEiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStates);
+NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm1EEEiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStates);
+NX_HLE("_ZN2nn3hid6detail20GetTouchScreenStatesILm16EEENS_6ResultEPiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStatesDetail);
+NX_HLE("_ZN2nn3hid6detail20GetTouchScreenStatesILm1EEENS_6ResultEPiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStatesDetail);
+NX_HLE("_ZN2nn3hid17GetKeyboardStatesEPNS0_13KeyboardStateEi", GetKeyboardStates);
+NX_HLE("_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", GetMouseState);
 NX_HLE("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19SixAxisSensorHandleE", GetSixAxisSensorState);
 NX_HLE("_ZN2nn3hid17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", noop);
 NX_HLE("_ZN2nn3hid34ResetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleE", noop);

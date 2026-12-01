@@ -703,6 +703,33 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             decommit(c.x[0], c.x[1]);
             vm_set(c.x[0], c.x[1], c.x[0] - kAliasBase < kAliasSize ? kMemFree : kMemInaccessible, 0);
             break;
+        case 0x32: {  // SetThreadActivity(handle w0, activity w1: 0=Runnable, 1=Paused)
+            auto t = std::dynamic_pointer_cast<KThread>(handle_get(uint32_t(c.x[0])));
+            if (!t) rc = 0xE401;
+            break;
+        }
+        case 0x33: {  // GetThreadContext3(out_context x0, handle w1)
+            auto t = std::dynamic_pointer_cast<KThread>(handle_get(uint32_t(c.x[1])));
+            if (!t) {
+                rc = 0xE401;
+                break;
+            }
+            if (c.x[0]) {
+                uint64_t out = c.x[0];
+                std::memset(reinterpret_cast<void*>(out), 0, 0x320);
+                for (int i = 0; i < 31; i++) st<uint64_t>(out + uint64_t(i) * 8, t->ctx.x[i]);
+                st<uint64_t>(out + 0x0F8, t->ctx.x[31]);  // sp
+                st<uint64_t>(out + 0x100, t->ctx.x[30] ? t->ctx.x[30] : t->entry);  // pc
+                uint32_t psr = (uint32_t(t->ctx.nf) << 31) | (uint32_t(t->ctx.zf) << 30) |
+                               (uint32_t(t->ctx.cf) << 29) | (uint32_t(t->ctx.vf) << 28);
+                st<uint32_t>(out + 0x108, psr);
+                std::memcpy(reinterpret_cast<void*>(out + 0x110), t->ctx.v, sizeof(t->ctx.v));
+                st<uint32_t>(out + 0x310, uint32_t(t->ctx.fpcr));
+                st<uint32_t>(out + 0x314, uint32_t(t->ctx.fpsr));
+                st<uint64_t>(out + 0x318, t->ctx.tpidr);
+            }
+            break;
+        }
         case 0x34:
             rc = svc_wait_for_address(c.x[0], uint32_t(c.x[1]), int32_t(c.x[2]), int64_t(c.x[3]));
             break;

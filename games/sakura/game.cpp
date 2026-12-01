@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <nx/game.h>
 #include <nx/runtime.h>
@@ -47,6 +48,7 @@ struct DirWrap {
     uint64_t dirent_guest = 0;
 };
 std::unordered_map<uint64_t, DirWrap> g_dirs;
+std::vector<uint64_t> g_free_dirents;
 
 uint64_t g_real_fopen = 0, g_real_fclose = 0, g_real_fread = 0, g_real_fwrite = 0, g_real_fseek = 0,
          g_real_ftell = 0, g_real_fflush = 0, g_real_fgets = 0;
@@ -192,11 +194,20 @@ void hle_fgets(CPU& c) {
     else c.x[0] = 0;
 }
 
+int translate_open_flags(int sw) {
+    int host = sw & 3;
+    if (sw & 0x0008) host |= O_APPEND;
+    if (sw & 0x0200) host |= O_CREAT;
+    if (sw & 0x0400) host |= O_TRUNC;
+    if (sw & 0x0800) host |= O_EXCL;
+    return host;
+}
+
 void hle_open(CPU& c) {
     const char* path = reinterpret_cast<const char*>(c.x[0]);
     std::string host = resolve_if_mounted(path);
     if (!host.empty()) {
-        int flags = int(c.x[1]);
+        int flags = translate_open_flags(int(c.x[1]));
         mode_t mode = mode_t(c.x[2]);
         int hfd = ::open(host.c_str(), flags, mode ? mode : 0644);
         log("sakura: open(%s) -> host '%s' = %d", path ? path : "", host.c_str(), hfd);
@@ -359,7 +370,14 @@ void hle_opendir(CPU& c) {
         }
         std::lock_guard lk(g_posix_lock);
         uint64_t tag = kDirTagBase + g_next_dir++;
-        g_dirs[tag] = {d, kernel_alloc(0x1000)};
+        uint64_t buf = 0;
+        if (!g_free_dirents.empty()) {
+            buf = g_free_dirents.back();
+            g_free_dirents.pop_back();
+        } else {
+            buf = kernel_alloc(0x1000);
+        }
+        g_dirs[tag] = {d, buf};
         c.x[0] = tag;
         return;
     }
@@ -401,6 +419,7 @@ void hle_closedir(CPU& c) {
             auto it = g_dirs.find(c.x[0]);
             if (it != g_dirs.end()) {
                 d = it->second.d;
+                if (it->second.dirent_guest) g_free_dirents.push_back(it->second.dirent_guest);
                 g_dirs.erase(it);
             }
         }
@@ -487,7 +506,8 @@ void game::after_init() {
         size_t hooked = 0;
         for (size_t k = 0; k < sdk->info->symbol_count; k++) {
             const Symbol& s = sdk->info->symbols[k];
-            if (s.imported || !s.name || std::strncmp(s.name, "_ZN2nn2fs", 9) != 0) continue;
+            if (s.imported || !s.name) continue;
+            if (std::strncmp(s.name, "_ZN2nn2fs", 9) != 0 && std::strncmp(s.name, "_ZN2nn3hid", 10) != 0) continue;
             if (HleFn fn = hle_lookup(s.name)) {
                 if (hook_function(sdk->base + s.value, fn)) hooked++;
             }
