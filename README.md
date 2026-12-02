@@ -1,144 +1,82 @@
-# NieR:Automata for Android (native port)
+# Eternal Palace Sakura for Android (Native Port)
 
-> [!WARNING]
-> **Maintenance of this port has been stopped.** This repository is no longer actively maintained.
+An Android app that runs **your own legally dumped copy** of **Eternal Palace Sakura** (Nintendo Switch, Title ID `0100BC402704C000`, update `1.0.1`, build ID `DA9E18B82606D9B7`, Unity `6000.0.75f1` IL2CPP + NVN) natively on `arm64-v8a` Android phones and tablets.
 
-An Android app that runs **your own copy** of NieR:Automata The End of YoRHa Edition (Nintendo Switch, update 1.0.3)
-natively on an arm64 phone or tablet. The Switch's operating system services, its audio, video and input, and NVN
-(the Switch's graphics API) are reimplemented on Android, with Vulkan for the graphics. The game's own code runs
-directly on the phone's CPU: the Switch and Android phones share the same CPU architecture (AArch64).
+Switch OS services (HLE), audio (`AAudio`), input (touch + physical controllers), and the NVN graphics API (backed by Vulkan) are implemented natively, while the game's own AArch64 machine code runs directly on the device CPU via Native Code Execution (NCE).
 
-**No PC needed:** install the APK, pick your base game (`.xci` or `.nsp`), update 1.0.3 (`.nsp`) and your
-`prod.keys` on the phone, let it prepare the game once (it writes the game with its update, about 12 GB, and translates
-its shaders), and play.
+**No PC needed:** install the APK, pick your base game (`.xci` or `.nsp`), update `1.0.1` (`.nsp`), and `prod.keys` inside the launcher, let the one-time setup prepare the game data and translate its shaders for your GPU, and press **Play**.
 
 > [!IMPORTANT]
-> **No game files are included, here or in the APK.** This repository and its releases hold no game code, assets,
-> shaders, keys or firmware. The APK is only the engine: it prepares and reads the game from your own dump. You need your own legally dumped copy of the game (the base game and update 1.0.3) and your own keys. How to
-> dump them from your console is **not** covered here. Please do not ask for game files or keys.
+> **No game files are included in this repository or its releases.** Neither the source tree nor prebuilt APKs contain any game code, assets, shaders, keys, or firmware. You must provide your own legally dumped copy of Eternal Palace Sakura (base game + update `1.0.1`) and your own console keys (`prod.keys`). Console dumping guides are **not** provided here; do not ask for game dumps or keys.
 
-NieR:Automata is © SQUARE ENIX. This is an unofficial fan project, not affiliated with or endorsed by SQUARE ENIX,
-PlatinumGames, Virtuos or Nintendo.
+This is an unofficial fan/technical compatibility project and is not affiliated with or endorsed by the game's developers/publishers or Nintendo.
 
-## Community
+## Features & Options
 
-- **Discord** (English and Spanish channels), for news, help and testing: https://discord.gg/rMgRneBTCe
+- **On-device setup (`:import` process)**: Extracts `exefs/` + `extract/romfs/` from your `.xci`/`.nsp` + update `1.0.1` and translates shaders to SPIR-V into `Internal storage/Eternal Palace Sakura/` using [Ryujinx / Ryubing](https://github.com/Ryubing/Ryujinx)'s shader translator (`libspirvharness.so`).
+- **Graphics & Performance controls**:
+  - Resolution (`360p` to `1080p`), Aspect / Stretch toggle, Graphics preset (`Low` / `Medium` / `High` mip LOD bias), `30` / `60` fps target, Shadows, Bloom toggle, and FPS counter (`NX_SHOW_FPS`).
+  - Cached host upload/write-back ring enabled by default (`NX_RING_CACHED=1`) alongside an Adreno `6xx` Turnip fragment quad-shuffle SPIR-V pass (`patch_fs_quad_shuffle`) to prevent GPU hangs in combat skills (`ZR` / `R2`).
+  - Custom Vulkan driver loading via [libadrenotools](https://github.com/bylaws/libadrenotools) (Mesa Turnip supported).
+- **Controls, Saves & Mods**:
+  - Customizable on-screen touch controls (`ControlsEditor`, including `L3`/`R3` and drag-to-position layout).
+  - Physical gamepad layout selector (Nintendo or Xbox / PC button mapping) and analog sensitivity tuning.
+  - Save import/export (`Download/Sakura-saves-<date>.zip`) and RomFS/`.cpk` mod management.
+  - Debug log export (`logcat` tag `sakura`) to `Download/sakura-log.txt`.
 
 ## Install
 
-1. Copy to the phone (the Download folder is fine): your **base game** (`.xci` or `.nsp`, US `010056B015FE8000`),
-   **update 1.0.3** (`.nsp`, `010056B015FE8800`, v131072, about 24 MB) and your `prod.keys` (and `title.keys` if your
-   dump needs it).
-2. Install **NieR** from the [Releases](../../releases) page and open it; allow "All files access".
-3. **Base game → Choose**, **Update 1.0.3 → Choose**, **Keys → Choose** (or just press the big button: it asks for what
-   is missing, in that order).
-4. Press **Prepare the game** and keep the app open: it writes the game with its update to
-   `Internal storage/NieR Automata` (about 12 GB; you need that much free space, plus the size of the largest game
-   file, about 2.4 GB, while it writes) and translates its shaders for your GPU. Once.
-5. Press **Play**. After that, the base game and update files can be deleted from the phone if you need the space.
-
-## Preparing the data on a PC (optional)
-
-The phone does all of this by itself now. If you prefer to prepare the data folder on a PC, you need Windows, [Python 3](https://www.python.org/), the [.NET 10 SDK](https://dotnet.microsoft.com/), CMake and
-Ninja (`pip install cmake ninja`), a C++ compiler (Visual Studio Build Tools, run the commands from a *Developer
-PowerShell*), your dumps of the **base game** (`.xci` or `.nsp`, `010056B015FE8000`) and **update 1.0.3**
-(`010056B015FE8800`, v131072), and your `prod.keys` and `title.keys`. From a clone of this repository:
-```powershell
-# 1. the importer, then the game's files with the update applied (about 12 GB, a few minutes)
-cmake -S android/wonder/importer -B private/build/importer -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build private/build/importer
-private\build\importer\nximport.exe --exefs --title 010056B015FE8000 --out private\nier prod.keys title.keys `
-  "NieR base game.xci" "NieR update 1.0.3.nsp"
-# 2. the shaders: out of the game's CPK, then to SPIR-V with Ryujinx's translator (Ryubing's source first)
-python games/p5r/tools/cpk.py private/nier/extract/romfs/data000.cpk --extract private/nier/extract/cpk --grep shader
-python games/nier/tools/nier_shaders.py private/nier/extract/cpk private/nier/shaders_extracted/nier
-mkdir private\third_party\ryubing
-curl.exe -L -o private\third_party\ryubing.tar.gz https://codeberg.org/Software_arch/Ryubing/archive/a82350bb77.tar.gz
-tar -xzf private\third_party\ryubing.tar.gz -C private\third_party\ryubing --strip-components=1
-dotnet build tools/maxwell/spirv_harness -c Release -p:NxBuildDir=spirv_harness_nier
-dotnet private/build/spirv_harness_nier/bin/Release/net10.0/spirv_harness.dll --batch private/nier/shaders_extracted `
-  --out private/nier/spirv --jobs 8 --no-val
-```
-Then copy `private\nier\exefs`, `private\nier\extract\romfs` and `private\nier\spirv` to the phone, into
-`Internal storage/NieR Automata/` (so that `NieR Automata/exefs/main`, `NieR Automata/extract/romfs/data000.cpk` and
-`NieR Automata/spirv/results.tsv` exist). Keep that data to yourself: it is made from your copy of the game.
-
-
-### Options
-
-Resolution (360p to 1080p), fullscreen (stretch), graphics (texture detail), 30 or 60 fps, shadows, minimum dynamic
-resolution, bloom (experimental), FPS counter, touch controls (size, opacity, a layout editor with L3/R3), touch stick
-and camera sensitivity, gamepad layout (Nintendo or Xbox), text and subtitle language, mods (install a `.zip` with a
-`romfs` folder, or a `.cpk`, and turn them on or off), custom GPU drivers (Turnip), save import/export, log export, and
-a home screen shortcut with a picture of your own.
+1. Copy your legally dumped **base game** (`.xci` or `.nsp`), **update 1.0.1** (`.nsp`), and `prod.keys` (plus `title.keys` if required) onto the phone.
+2. Download and install the APK from [Releases](../../releases) (or GitHub Actions artifacts) and grant **All files access** (`MANAGE_EXTERNAL_STORAGE`).
+3. In the launcher, choose **Base game**, **Update 1.0.1**, and **Keys**.
+4. Tap **Prepare the game** and keep the app open while it writes data to `Internal storage/Eternal Palace Sakura` and translates shaders (one-time step).
+5. Tap **Play**.
 
 ## Requirements
 
-- An arm64 Android phone or tablet with **Android 10 or newer** and **Vulkan 1.1**, 8 GB of RAM recommended.
-- About 13 GB of storage for the prepared game, plus room for your base game file while it is prepared.
+- **Architecture**: `arm64-v8a` (64-bit ARM) Android device.
+- **OS & GPU API**: Android 10 (API 29) or newer with Vulkan 1.1+ (`VK_KHR_surface`, Adreno / Turnip recommended).
+- **Memory & Storage**: 6–8 GB RAM recommended; sufficient internal storage for the prepared game data and temporary import headroom.
 
-## Status
+## How It Works
 
-Early release: it reaches the prologue and plays, and it has been tested on few devices so far. Expect rough edges
-on weaker GPUs. Reports are very welcome, on Discord or in [Issues](../../issues): your phone model, Android version,
-what happened and the log (**Export logs** on the home screen).
-
-## How it works
-
-- **Native execution (the loader).** The APK reads `main` and `sdk` from the data folder's ExeFS, maps and links them as
-  the Switch's loader would, and runs them on the phone's CPU (`runtime/src/nce/`). System calls and the few
-  instructions that cannot run on Android as they are get patched into small stubs.
-- **The runtime** is the Switch runtime of
-  [Super Mario Bros. Wonder Recomp](https://github.com/BelmanteGu/SuperMarioWonderRecomp) (SwitchGamesRecomp, MIT,
-  by BelmanteGu / Projeto Belmante), shared with the [Persona 5 Royal port](https://github.com/Brandon04Gonzalez/p5r-android).
-  This port adds NieR's needs (`games/nier/`): separate textures and samplers in NVN, several mixed audio outputs
-  (Wwise and films), Opus, the system keyboard, and more.
-- **The import on the phone** (`games/nier/import/`): the importer writes the base game with update 1.0.3 applied
-  (`extract/romfs`, `exefs`) and checks `main`'s build ID; the shaders are taken out of `data000.cpk`'s DAT archives
-  and translated once to SPIR-V with [Ryujinx](https://github.com/Ryubing/Ryujinx)'s shader translator (MIT), built
-  for Android with .NET NativeAOT (`libspirvharness.so`, `games/nier/tools/build_harness_android.sh`).
+- **Native Execution (`runtime/src/nce/`)**: Maps and links the Switch `main` and `sdk` NSO binaries from `exefs/` directly in process memory with SVC/TLS patching.
+- **Horizon HLE & NVN → Vulkan (`runtime/src/`)**: Implements Horizon OS IPC/sync/filesystem/HID/audio services and translates NVN commands + Maxwell/SPIR-V shaders to Vulkan graphics/compute pipelines with runtime SPIR-V patches (`runtime/src/nvn/nvn_spirv_patch.cpp`).
+- **Sakura Glue & Importer (`games/sakura/`)**: Game-specific hooks (`games/sakura/game.cpp`), Android Java launcher/save/mod UI (`games/sakura/java/io/github/sakurarecomp/`), and native on-device importer (`games/sakura/import/`).
 
 ## Building the APK
 
-The same toolchain as the [P5R port](https://github.com/Brandon04Gonzalez/p5r-android#building-the-apk) (with the
-Ryubing source in `private\third_party\ryubing`), then NieR's own shader translator for Android, once (Docker
-Desktop running), and the APK:
-```powershell
-docker run --rm -v "${PWD}:/src" -w /src mcr.microsoft.com/dotnet/sdk:10.0 sh games/nier/tools/build_harness_android.sh
-games\nier\tools\build_android.cmd -Nce           # -> private\nier\apk_nce\nier.apk; -Install installs it with adb
+### Automated Build (GitHub Actions)
+
+Workflow [.github/workflows/build-sakura.yml](.github/workflows/build-sakura.yml) builds `libspirvharness.so` (.NET 10 NativeAOT), native libraries (`NX_GAME=sakura`, `NX_NCE=ON`, `NX_RELEASE=ON`), and signs `sakura-android-apk` (`sakura.apk`) automatically on pushes to `main`.
+
+### Local Build (Linux / NDK)
+
+Prerequisites: Android SDK + NDK `28.2` (or `26.1`), CMake + Ninja, JDK 17, `.NET 10 SDK`, `zip`/`apksigner`, plus `Vulkan-Headers`, `opus-1.5.2`, and the Ryubing shader translator under `private/third_party/`:
+
+```bash
+# 1. Build libspirvharness.so (.NET 10 NativeAOT for linux-bionic-arm64)
+dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj -c Release -r linux-bionic-arm64 \
+  -p:NxBuildDir=spirv_harness_android_sakura -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library \
+  -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true \
+  -p:CppCompilerAndLinker=aarch64-linux-android29-clang -p:ObjCopyName=llvm-objcopy \
+  -p:StripSymbols=true -o private/build/spirv_harness_android_sakura/publish
+
+# 2. Configure & build native libraries
+cmake -S . -B build-android -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
+  -DNX_GAME=sakura -DNX_NCE=ON -DNX_RELEASE=ON
+cmake --build build-android --target sakura sakuraimport hook_impl main_hook file_redirect_hook gsl_alloc_hook
 ```
 
-## En español
+See [.github/workflows/build-sakura.yml](.github/workflows/build-sakura.yml) for the complete `aapt2` + `javac` + `d8` + `zipalign` + `apksigner` packaging steps.
 
-> [!WARNING]
-> **Se ha detenido el mantenimiento de este port.** Este repositorio ya no recibe mantenimiento activo.
+## Credits & License
 
-Una app de Android que ejecuta **tu propia copia** de NieR:Automata The End of YoRHa Edition (Switch, actualización
-1.0.3) de forma nativa en un móvil o tablet arm64. El APK no lleva nada del juego.
+- **Runtime base**: SwitchGamesRecomp / [Super Mario Bros. Wonder Recomp](https://github.com/BelmanteGu/SuperMarioWonderRecomp) (MIT).
+- **Shader translation**: Ryujinx shader translator ([Ryubing](https://github.com/Ryubing/Ryujinx), MIT).
+- **Custom GPU driver loader**: [libadrenotools](https://github.com/bylaws/libadrenotools).
 
-- **Discord** (canales en español e inglés), para novedades, ayuda y pruebas: https://discord.gg/rMgRneBTCe
-
-**No hace falta PC.**
-
-1. Copia al móvil (por ejemplo a Descargas) tu **juego base** (`.xci` o `.nsp`, EE. UU. `010056B015FE8000`), la
-   **actualización 1.0.3** (`.nsp`, v131072, unos 24 MB) y tu `prod.keys` (y `title.keys` si tu volcado lo necesita).
-2. Instala **NieR** desde [Releases](../../releases), ábrelo y permite el acceso a todos los archivos.
-3. **Juego base → Elegir**, **Actualización 1.0.3 → Elegir**, **Claves → Elegir** (o pulsa el botón grande: te pide lo
-   que falta, en ese orden).
-4. Pulsa **Preparar el juego** y deja la app abierta: copia el juego con su actualización a
-   `Almacenamiento interno/NieR Automata` (unos 12 GB; necesitas ese espacio libre más unos 2,4 GB mientras escribe) y
-   traduce sus shaders para tu GPU. Una sola vez.
-5. Pulsa **Jugar**. Después puedes borrar del móvil los archivos del juego base y la actualización si te falta espacio.
-
-Si algo falla, cuéntalo en Discord o en [Issues](../../issues) con tu modelo de móvil y el registro (**Exportar
-registros**). No se proporcionan juegos ni claves.
-
-## Credits and license
-
-- Runtime: [SwitchGamesRecomp / Super Mario Bros. Wonder Recomp](https://github.com/BelmanteGu/SuperMarioWonderRecomp)
-  by BelmanteGu (Projeto Belmante), MIT.
-- Shader translation: Ryujinx's shader translator (Ryubing), MIT.
-- The native-execution idea is the one Switch emulators call NCE; this implementation is written for this runtime.
-- Like the upstream project, this port was written with a lot of AI assistance, directed and tested by a human.
-
-MIT License, see [LICENSE](LICENSE). Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Licensed under the MIT License — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -139,15 +139,15 @@ final class Lang {
                 "내부 저장소/%s 에 게임 데이터가 없습니다: %s. 본인 소유 게임으로 PC에서 준비한 뒤 그곳에 복사하세요.",
                 "内部存储/%s 中缺少游戏数据：%s。请在电脑上用你自己的游戏副本准备好，再复制到那里。",
                 "內部儲存空間/%s 中缺少遊戲資料：%s。請在電腦上用你自己的遊戲副本準備好，再複製到那裡。");
-        put("Internal storage/%s/exefs/main is not Eternal Palace Sakura 1.0.3 (build %s). Copy the exefs of the game's version 1.0.3.",
-                "Stockage interne/%s/exefs/main n'est pas Eternal Palace Sakura 1.0.3 (build %s). Copiez l'exefs de la version 1.0.3 du jeu.",
-                "Interner Speicher/%s/exefs/main ist nicht Eternal Palace Sakura 1.0.3 (Build %s). Kopiere das exefs der Spielversion 1.0.3.",
-                "Memoria interna/%s/exefs/main non è Eternal Palace Sakura 1.0.3 (build %s). Copia l'exefs della versione 1.0.3 del gioco.",
-                "Armazenamento interno/%s/exefs/main não é Eternal Palace Sakura 1.0.3 (build %s). Copie o exefs da versão 1.0.3 do jogo.",
-                "内部ストレージ/%s/exefs/main は Eternal Palace Sakura 1.0.3 ではありません（ビルド %s）。ゲームのバージョン 1.0.3 の exefs をコピーしてください。",
-                "내부 저장소/%s/exefs/main 은(는) Eternal Palace Sakura 1.0.3 이 아닙니다(빌드 %s). 게임 버전 1.0.3 의 exefs 를 복사하세요.",
-                "内部存储/%s/exefs/main 不是 Eternal Palace Sakura 1.0.3（版本 %s）。请复制游戏 1.0.3 版本的 exefs。",
-                "內部儲存空間/%s/exefs/main 不是 Eternal Palace Sakura 1.0.3（版本 %s）。請複製遊戲 1.0.3 版本的 exefs。");
+        put("Internal storage/%s/exefs/main is not Eternal Palace Sakura 1.0.1 (build %s). Copy the exefs of the game's version 1.0.1.",
+                "Stockage interne/%s/exefs/main n'est pas Eternal Palace Sakura 1.0.1 (build %s). Copiez l'exefs de la version 1.0.1 du jeu.",
+                "Interner Speicher/%s/exefs/main ist nicht Eternal Palace Sakura 1.0.1 (Build %s). Kopiere das exefs der Spielversion 1.0.1.",
+                "Memoria interna/%s/exefs/main non è Eternal Palace Sakura 1.0.1 (build %s). Copia l'exefs della versione 1.0.1 del gioco.",
+                "Armazenamento interno/%s/exefs/main não é Eternal Palace Sakura 1.0.1 (build %s). Copie o exefs da versão 1.0.1 do jogo.",
+                "内部ストレージ/%s/exefs/main は Eternal Palace Sakura 1.0.1 ではありません（ビルド %s）。ゲームのバージョン 1.0.1 の exefs をコピーしてください。",
+                "내부 저장소/%s/exefs/main 은(는) Eternal Palace Sakura 1.0.1 이 아닙니다(빌드 %s). 게임 버전 1.0.1 의 exefs 를 복사하세요.",
+                "内部存储/%s/exefs/main 不是 Eternal Palace Sakura 1.0.1（版本 %s）。请复制游戏 1.0.1 版本的 exefs。",
+                "內部儲存空間/%s/exefs/main 不是 Eternal Palace Sakura 1.0.1（版本 %s）。請複製遊戲 1.0.1 版本的 exefs。");
         put("Look again", "Chercher à nouveau", "Erneut suchen", "Cerca di nuovo", "Procurar de novo", "再検索",
                 "다시 찾기", "重新查找", "重新尋找");
         put("Data ready: %s", "Données prêtes : %s", "Daten bereit: %s", "Dati pronti: %s", "Dados prontos: %s",

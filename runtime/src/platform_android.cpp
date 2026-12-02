@@ -429,7 +429,7 @@ void* open_custom_vulkan() {
     if (name.empty()) return nullptr;
     Dl_info info{};
     if (!dladdr(reinterpret_cast<void*>(&open_custom_vulkan), &info) || !info.dli_fname) return nullptr;
-    std::string libdir = info.dli_fname;  // .../lib/arm64/libnier.so: the hook libraries are next to it
+    std::string libdir = info.dli_fname;  // .../lib/arm64/libsakura.so: the hook libraries are next to it
     libdir = libdir.substr(0, libdir.rfind('/') + 1);
     nx::log("gpu driver: opening custom driver %s%s (hooks in %s)", dir.c_str(), name.c_str(), libdir.c_str());
     void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, libdir.c_str(),
@@ -722,6 +722,7 @@ static void redirect_stderr_to_logcat() {
     pthread_create(&th, nullptr, [](void* arg) -> void* {
         int rfd = int(reinterpret_cast<intptr_t>(arg));
         char buf[1024];
+        static const std::string err_tag = std::string(nx::game::kInfo.id) + "-err";
         std::string line;
         for (;;) {
             ssize_t n = read(rfd, buf, sizeof buf);
@@ -731,14 +732,14 @@ static void redirect_stderr_to_logcat() {
             }
             for (ssize_t i = 0; i < n; i++) {
                 if (buf[i] == '\n') {
-                    if (!line.empty()) __android_log_write(ANDROID_LOG_WARN, "nier-err", line.c_str());
+                    if (!line.empty()) __android_log_write(ANDROID_LOG_WARN, err_tag.c_str(), line.c_str());
                     line.clear();
                 } else if (line.size() < 2000) {
                     line.push_back(buf[i]);
                 }
             }
         }
-        if (!line.empty()) __android_log_write(ANDROID_LOG_WARN, "nier-err", line.c_str());
+        if (!line.empty()) __android_log_write(ANDROID_LOG_WARN, err_tag.c_str(), line.c_str());
         close(rfd);
         return nullptr;
     }, reinterpret_cast<void*>(intptr_t(pfd[0])));

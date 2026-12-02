@@ -43,13 +43,13 @@ foreach ($abi in $abiList) {
         $targets += "p5rimport"
         $extraLibs += @("$build\libp5rimport.so", $harness)
     }
-    if ($Nce -and $Game -eq "nier" -and $abi -eq "arm64-v8a") {
-        $harness = "$root\private\build\spirv_harness_android_nier\libspirvharness.so"
+    if ($Nce -and $Game -eq "sakura" -and $abi -eq "arm64-v8a") {
+        $harness = "$root\private\build\spirv_harness_android_sakura\libspirvharness.so"
         if (-not (Test-Path $harness)) {
-            throw "missing $harness. Build it once, with Docker Desktop running, from the repository root: docker run --rm -v ""${root}:/src"" -w /src mcr.microsoft.com/dotnet/sdk:10.0 sh games/nier/tools/build_harness_android.sh"
+            throw "missing $harness. Build it via tools/maxwell/spirv_harness/SpirvHarness.csproj (linux-bionic-arm64)."
         }
-        $targets += "nierimport"
-        $extraLibs += @("$build\libnierimport.so", $harness)
+        $targets += "sakuraimport"
+        $extraLibs += @("$build\libsakuraimport.so", $harness)
     }
     if ($abi -eq "arm64-v8a") {
         foreach ($h in @("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")) {

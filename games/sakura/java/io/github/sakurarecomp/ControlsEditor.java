@@ -28,7 +28,7 @@ import java.util.Map;
  * the fractions of the screen mean the same.
  */
 public class ControlsEditor extends Activity {
-    // The game's layout (a copy of kP5R, which NieR uses as it is, and the stick's place in
+    // The game's layout (copied from the shared runtime touch layout, with the stick's place in
     // runtime/src/touch_layout.cpp): name, label, x, y (0..1 across the landscape screen), radius (a fraction of its
     // height), group (moved together). L3 and R3 press the sticks (kStickL, kStickR).
     static final String[] NAMES = {"A", "B", "X", "Y", "R", "ZR", "L", "ZL", "MINUS", "PLUS", "UP", "DOWN", "LEFT",

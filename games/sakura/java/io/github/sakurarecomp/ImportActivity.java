@@ -21,7 +21,7 @@ import java.io.File;
 /**
  * Prepares the game once (its own process, ":import": the shader translator's runtime never shares the game's): writes
  * the base game the player picked with update 1.0.1 into Internal storage/Eternal Palace Sakura (extract/romfs, exefs), then
- * extracts and translates its shaders into spirv (Importer, games/nier/import). Started by Launcher with the two
+ * extracts and translates its shaders into spirv (Importer, games/sakura/import). Started by Launcher with the two
  * files' URIs and names.
  */
 public class ImportActivity extends Activity {

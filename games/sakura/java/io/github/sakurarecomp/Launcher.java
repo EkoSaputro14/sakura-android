@@ -46,7 +46,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The home screen in front of the game (a NativeActivity, libnier.so): checks for the player's data in Internal
+ * The home screen in front of the game (a NativeActivity, libsakura.so): checks for the player's data in Internal
  * storage/Eternal Palace Sakura (asking for all-files access), shows the options and writes them to that folder's config.txt,
  * whose NX_* lines the runtime turns into its switches (the other keys it reads as settings):
  *   game text   the language of the game's texts (language=auto, default: the device's; or en-US, es, fr, de, it, ja,
@@ -56,8 +56,6 @@ import java.util.Map;
  *   graphics    low (default), medium or high: textures one mip smaller (NX_LOD_BIAS=1), half a mip, or the game's own
  *   frame rate  30 (NX_FPS_CAP=30, default: runtime nvn_queue.cpp holds the present interval at 2) or 60
  *   shadows     on (NX_SHADOWS=1, default) or off (0: runtime nvn_draw.cpp skips the draws into shadow maps)
- *   minimum dynamic resolution  NX_NIER_MIN_SCALE: how low the game's dynamic resolution may take its 3D when the GPU
- *               is behind, 0.5, 0.6 (default), 0.7 or 0.8333 (the game's own floor; games/nier/game.cpp)
  *   bloom       experimental: on (NX_DISABLE_BLOOM=0, default) or off (1: runtime nvn_draw.cpp skips every draw into a
  *               colour target's smaller mip levels, which is where bloom and blur chains go, and maybe other effects)
  *   FPS counter off (default) or on (NX_SHOW_FPS)
@@ -72,7 +70,7 @@ import java.util.Map;
  * Download/sakura-log.txt.
  * The game data: the player picks their base game (.xci / .nsp), update 1.0.1 (.nsp) and keys here, and
  * ImportActivity writes the game with its update to Internal storage/Eternal Palace Sakura (exefs/, extract/romfs/) and
- * translates its shaders (spirv/), once. A data folder prepared on the PC (the same layout as private/nier) works too.
+ * translates its shaders (spirv/), once. A data folder prepared on the PC (the same layout as private/sakura) works too.
  * The icon: a home screen shortcut with a picture of the player's own (Android lets an app pin shortcuts, not change
  * its own icon).
  * Other lines of config.txt are kept as they were. The launcher itself speaks the device's language (Lang.java:
@@ -311,7 +309,7 @@ public class Launcher extends Activity {
     }
 
     // The build ID the port is made for (Eternal Palace Sakura, update 1.0.1): the start of
-    // exefs/main's module ID (NSO header +0x40), as games/nier/game.cpp names it. The native build refuses another
+    // exefs/main's module ID (NSO header +0x40), as games/sakura/game.cpp names it. The native build refuses another
     // (runtime main.cpp); say so here instead of closing.
     static final String BUILD_ID = "DA9E18B82606D9B7";
 
@@ -354,10 +352,6 @@ public class Launcher extends Activity {
                 new String[] {"30 fps", "60 fps (experimental)"}, new String[] {"30 fps", "60 fps (experimental)"}, 0));
         options.add(new Option("NX_SHADOWS", "Sombras", "Shadows", new String[] {"0", "1"},
                 new String[] {"Desactivadas", "Activadas"}, new String[] {"Off", "On"}, 1));
-        options.add(new Option("NX_NIER_MIN_SCALE", "Resolución dinámica mínima", "Minimum dynamic resolution",
-                new String[] {"0.5", "0.6", "0.7", "0.8333"},
-                new String[] {"50 % (más fluido)", "60 %", "70 %", "83 % (la del juego)"},
-                new String[] {"50% (smoother)", "60%", "70%", "83% (the game's)"}, 1));
         // Experimental: the runtime's heuristic (draws into mip levels above 0) was made on P5R, so it may take other
         // effects with the bloom. Bloom stays on unless the player turns it off.
         options.add(new Option("NX_DISABLE_BLOOM", "Bloom (experimental)", "Bloom (experimental)",
@@ -411,7 +405,7 @@ public class Launcher extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("NieR:Automata");
+        title.setText("Eternal Palace Sakura");
         title.setTextColor(PARCHMENT);
         title.setTextSize(30);
         title.setTypeface(Typeface.DEFAULT_BOLD);
