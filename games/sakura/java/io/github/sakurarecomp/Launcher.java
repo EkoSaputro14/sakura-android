@@ -1212,6 +1212,7 @@ public class Launcher extends Activity {
         if (!config.containsKey("NX_FSR")) config.put("NX_FSR", "0");
         if (!config.containsKey("NX_PIPELINED")) config.put("NX_PIPELINED", "3");
         if (!config.containsKey("NX_GPU_TIME_FEED")) config.put("NX_GPU_TIME_FEED", "1");
+        if (!config.containsKey("NX_RING_CACHED")) config.put("NX_RING_CACHED", "1");
         writeConfig(new File(dataDir(), "config.txt"), config);
     }
 

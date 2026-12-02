@@ -14,6 +14,7 @@
 #include <string>
 
 #include "nvn_pipeline.h"
+#include "nvn_vk.h"
 
 namespace nx::nvn {
 
@@ -545,6 +546,66 @@ bool strip_interlock(const std::vector<uint32_t>& in, std::vector<uint32_t>& out
     return changed;
 }
 
+// Neutralizes Maxwell quad-shuffle derivative helpers (SubgroupLocalInvocationId + OpGroupNonUniformShuffle without
+// OpGroupNonUniformBallot) in fragment shaders. On Adreno 6xx Turnip, fragment SubgroupLocalInvocationId triggers a
+// GPU hang on partial 2x2 quads at triangle edges; replacing shuffle with OpCopyObject and SubgroupLocalInvocationId
+// loads with uint_1 makes fwidth evaluate uniformly to 0 (crisp cutout without checkerboard artifacts).
+bool patch_fs_quad_shuffle(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
+    constexpr uint32_t OpTypeIntOp = 21, OpConstantOp = 43, OpFunctionOp = 54, OpLoadOp = 61,
+                       OpDecorateOp = 71, OpCopyObjectOp = 83, OpBallotOp = 339, OpShuffleOp = 345,
+                       DecorationBuiltIn = 11, BuiltInSubgroupLocalInvocationId = 41;
+    if (in.size() < 5) return false;
+
+    bool has_shuffle = false;
+    uint32_t sg_local_var = 0, uint_id = 0, uint_1 = 0;
+    size_t first_fn_at = 0;
+
+    for (size_t i = 5; i < in.size();) {
+        uint32_t op = in[i] & 0xFFFFu, len = in[i] >> 16;
+        if (!len || i + len > in.size()) return false;
+        const uint32_t* w = &in[i];
+        if (op == OpBallotOp) return false;
+        if (op == OpFunctionOp && !first_fn_at) first_fn_at = i;
+        if (op == OpDecorateOp && len == 4 && w[2] == DecorationBuiltIn && w[3] == BuiltInSubgroupLocalInvocationId)
+            sg_local_var = w[1];
+        if (op == OpTypeIntOp && len == 4 && w[2] == 32 && w[3] == 0 && !uint_id) uint_id = w[1];
+        if (op == OpConstantOp && len == 4 && uint_id && w[1] == uint_id && w[3] == 1 && !uint_1) uint_1 = w[2];
+        if (op == OpShuffleOp && len == 6) has_shuffle = true;
+        i += len;
+    }
+    if (!has_shuffle || !first_fn_at) return false;
+
+    uint32_t bound = in[3];
+    std::vector<uint32_t> new_types;
+    if (sg_local_var) {
+        if (!uint_id) {
+            uint_id = bound++;
+            new_types.insert(new_types.end(), {(4u << 16) | OpTypeIntOp, uint_id, 32, 0});
+        }
+        if (!uint_1) {
+            uint_1 = bound++;
+            new_types.insert(new_types.end(), {(4u << 16) | OpConstantOp, uint_id, uint_1, 1});
+        }
+    }
+
+    out.assign(in.begin(), in.begin() + 5);
+    for (size_t i = 5; i < in.size();) {
+        uint32_t op = in[i] & 0xFFFFu, len = in[i] >> 16;
+        if (i == first_fn_at && !new_types.empty())
+            out.insert(out.end(), new_types.begin(), new_types.end());
+        if (op == OpShuffleOp && len == 6) {
+            out.insert(out.end(), {(4u << 16) | OpCopyObjectOp, in[i + 1], in[i + 2], in[i + 4]});
+        } else if (sg_local_var && op == OpLoadOp && len >= 4 && in[i + 3] == sg_local_var) {
+            out.insert(out.end(), {(4u << 16) | OpCopyObjectOp, in[i + 1], in[i + 2], uint_1});
+        } else {
+            out.insert(out.end(), in.begin() + long(i), in.begin() + long(i + len));
+        }
+        i += len;
+    }
+    out[3] = bound;
+    return true;
+}
+
 // NX_OPAQUE_FS=<fs hash>:<threshold>[,...] (P5R: its HUD pass 21835d19dd86fcec at 0.9, games/p5r/game.cpp). In those
 // fragment shaders every `x >= 1.0` (OpFOrdGreaterThanEqual against the float constant 1) compares with the threshold
 // instead, through a constant of its own (the 1.0 is shared, by 1/a for one). P5R's HUD pass darkens every HUD pixel
@@ -608,6 +669,14 @@ uint32_t unwritten_inputs(const ShaderInfo* vs, const ShaderInfo* fs) {
 std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs) {
     std::vector<uint32_t> code = s->spirv, next;  // each pass reads `code` and leaves its result in `next`
     if (strip_interlock(code, next)) code.swap(next);
+    static const bool fs_quad_shuffle = [] {
+        const char* e = std::getenv("NX_PATCH_FS_SHUFFLE");
+        return e ? std::atoi(e) != 0 : is_adreno_6xx_or_older();
+    }();
+    if (fs_quad_shuffle && s->stage == ShaderStage::Fragment && patch_fs_quad_shuffle(code, next)) {
+        code.swap(next);
+        log("nvn/vk: shader %s: fragment quad shuffle neutralized (Adreno 6xx hang workaround)", s->hash.c_str());
+    }
     bool is_int = kinds && patch_int_inputs(code, kinds, next);
     if (is_int) code.swap(next);
     if (int_inputs) *int_inputs = is_int;
