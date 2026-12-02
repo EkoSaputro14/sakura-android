@@ -76,6 +76,7 @@ struct PipelineKey {
     uint32_t ufloat_colors = 0;  // bit k: colour target k is R11G11B10F (no alpha: destination alpha reads 1)
     uint32_t alpha_to_coverage = 0;  // BindMultisampleState (G7)
     uint32_t restart = 0;  // primitive restart for a strip or fan (SetPrimitiveRestart; nvn_draw.cpp)
+    uint32_t reversed_z = 0;  // reversed-Z EQUAL pass: GREATER_OR_EQUAL instead of LESS_OR_EQUAL
     float uw_x = 0;  // NX_ULTRAWIDE: gl_Position.x scale of the vertex stage (0: none, the module has no constant)
 };
 VkPipeline graphics_pipeline(const PipelineKey& key, const ProgramLayout& layout);

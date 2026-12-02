@@ -61,11 +61,10 @@ float equal_slack_units() {
 }
 }  // namespace
 
-// The colour pass after a pre-pass tests EQUAL (taken as LESS_OR_EQUAL, nvn_pipeline.cpp) against depth another
-// vertex shader wrote: Metal compiles the two apart, and where the colour pass lands a few ulps behind, the pixel
-// keeps the pre-pass's clear (black silhouettes, black/white wedges on slopes). A bias toward the camera of a few
-// units, plus one per unit of slope, covers that; it lets through only what lies within that distance of the
-// surface the pre-pass kept.
+// The colour pass after a pre-pass tests EQUAL (taken as LESS_OR_EQUAL for standard-Z or GREATER_OR_EQUAL for
+// reversed-Z, nvn_pipeline.cpp) against depth another vertex shader wrote: two shaders compiled apart may differ
+// by a few ulps, so where the colour pass lands slightly behind, a small bias toward the camera (-slack for standard-Z,
+// +slack for reversed-Z), plus one per unit of slope, covers that within the pre-pass surface.
 // GREATER without depth writes is the same case the other way (DEBUG-2.md #65): the world map's "behind scenery"
 // silhouette draws the player again with GREATER after the G-buffer wrote it with LESS, and must fail where the player
 // is visible. With the two vertex shaders a few ulps apart it passed over the whole player (a flat purple figure, no
@@ -113,7 +112,7 @@ bool raster_command(const Cmd& c) {
 }
 
 // Before each draw (every pipeline declares these dynamic, nvn_pipeline.cpp, so they must all be set).
-void raster_dynamic(VkCommandBuffer cb, bool slack) {
+void raster_dynamic(VkCommandBuffer cb, int slack_dir) {
     const State& s = g_state;
     auto set = [&](PFN_vkCmdSetStencilReference fn, const uint8_t* v) {  // the three setters share the signature
         uint8_t val = v[0] ? v[0] : v[1];
@@ -135,7 +134,11 @@ void raster_dynamic(VkCommandBuffer cb, bool slack) {
     // A non-zero clamp needs the depthBiasClamp feature (MoltenVK has it: Metal's setDepthBias clamp).
     float clamp = vk_features().depthBiasClamp ? s.bias_clamp : 0.0f;
     float units = s.bias_units * units_scale, factor = s.bias_factor;
-    if (slack) units -= equal_slack_units(), factor -= equal_slack_units() / 4.0f, clamp = 0.0f;
+    if (slack_dir != 0) {
+        units += float(slack_dir) * equal_slack_units();
+        factor += float(slack_dir) * (equal_slack_units() / 4.0f);
+        clamp = 0.0f;
+    }
     p_vkCmdSetDepthBias(cb, units, clamp, factor);
 }
 

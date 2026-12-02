@@ -100,15 +100,17 @@ void bind_vertex(VkCommandBuffer cb, uint32_t binding, const Upload& u) {
 }
 
 // Viewport, scissor, blend constants and the rasterizer's dynamic state (every pipeline declares them dynamic).
-void set_dynamic(VkCommandBuffer cb, const VkViewport& vp, const VkRect2D& sc) {
+void set_dynamic(VkCommandBuffer cb, const VkViewport& vp, const VkRect2D& sc, bool reversed_z) {
     Bound& b = g_bound;
     const State& s = g_state;
     uint32_t raster[10] = {s.stencil_ref[0],        s.stencil_ref[1],        s.stencil_compare_mask[0],
                           s.stencil_compare_mask[1], s.stencil_write_mask[0], s.stencil_write_mask[1]};
     std::memcpy(raster + 6, &s.bias_factor, 4), std::memcpy(raster + 7, &s.bias_units, 4);
     std::memcpy(raster + 8, &s.bias_clamp, 4);
-    bool slack = s.depth.depth_test && equal_slack_pass(s.depth);
-    raster[9] = slack;
+    int slack_dir = 0;
+    if (s.depth.depth_test && equal_slack_pass(s.depth))
+        slack_dir = (reversed_z && s.depth.depth_func == 3) ? 1 : -1;
+    raster[9] = uint32_t(slack_dir + 1);
     bool all = !b.has_dynamic;
     b.has_dynamic = true;
     auto differs = [&](bool d) { return (all || d) ? (g_state_set++, true) : (g_state_kept++, false); };
@@ -117,7 +119,7 @@ void set_dynamic(VkCommandBuffer cb, const VkViewport& vp, const VkRect2D& sc) {
     if (differs(std::memcmp(b.blend, s.blend_color, sizeof b.blend) != 0))
         p_vkCmdSetBlendConstants(cb, s.blend_color), std::memcpy(b.blend, s.blend_color, sizeof b.blend);
     if (differs(std::memcmp(b.raster, raster, sizeof raster) != 0))  // stencil reference and masks, depth bias
-        raster_dynamic(cb, slack), std::memcpy(b.raster, raster, sizeof raster);  // (nvn_raster.cpp)
+        raster_dynamic(cb, slack_dir), std::memcpy(b.raster, raster, sizeof raster);  // (nvn_raster.cpp)
 }
 
 // No colour image behind any of the targets' colour slots: P5R binds its shadow maps with two empty colour slots.
@@ -793,6 +795,12 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }
     GpuImage* dimg = tt.depth ? image_of(tt.depth) : nullptr;
     key.depth_format = dimg && dimg->aspect != VK_IMAGE_ASPECT_COLOR_BIT ? dimg->format : VK_FORMAT_UNDEFINED;
+    if (dimg && g_state.depth.depth_test && g_state.depth.depth_write) {
+        if (g_state.depth.depth_func == 5 || g_state.depth.depth_func == 7) dimg->reversed_z = true;
+        else if (g_state.depth.depth_func == 2 || g_state.depth.depth_func == 4) dimg->reversed_z = false;
+    }
+    const bool reversed_z = dimg && dimg->reversed_z;
+    key.reversed_z = reversed_z ? 1 : 0;
     // NX_ULTRAWIDE. The world is widened by the camera aspect patch (nvn_ultrawide.cpp), so only the 16:9 UI is
     // squeezed by 1/k (centred safe area). The UI is drawn into small BGRA8 layer targets (430x180 for the HUD, never
     // widened) and composited into the scene target by a quad: the vertex shaders seen drawing into such layer targets
@@ -912,7 +920,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         sc = {{sc.offset.x * 3 / 4, sc.offset.y * 3 / 4}, {sc.extent.width * 3 / 4, sc.extent.height * 3 / 4}};
     }
     vp.y += vp.height, vp.height = -vp.height;
-    set_dynamic(cb, vp, sc);
+    set_dynamic(cb, vp, sc, reversed_z);
 
     trace_skin(indexed, c, vs, fs);
     if (indexed) {

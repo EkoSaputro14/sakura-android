@@ -337,6 +337,7 @@ void draw_clear(VkCommandBuffer cb, const Targets& t, const Cmd& c) {
         if ((c.mask & 1) && (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT)) a.aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
         if ((c.mask >> 8 & 0xFF) && (img->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) a.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
         if (!a.aspectMask) return;
+        if (a.aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) img->reversed_z = c.f[0] < 0.5f;
         a.clearValue.depthStencil = {c.f[0], uint32_t(c.i[0])};
     }
     uint32_t level = color ? t.views.level[c.n] : t.views.level[8];

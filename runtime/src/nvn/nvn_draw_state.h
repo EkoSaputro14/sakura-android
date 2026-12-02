@@ -184,7 +184,7 @@ bool debug_shader_overrides(const std::vector<const ShaderInfo*>*& shaders, cons
 // nvn_raster.cpp: the stencil, polygon offset, depth bounds and depth clamp commands into g_state (false for other
 // commands), and their dynamic state for the next draw (stencil reference and masks, depth bias).
 bool raster_command(const Cmd& c);
-void raster_dynamic(VkCommandBuffer cb, bool slack);  // slack: equal_slack_pass (nvn.h)
+void raster_dynamic(VkCommandBuffer cb, int slack_dir);  // slack_dir: 0 none, -1 standard-Z (toward 0), +1 reversed-Z (toward 1)
 
 void trace_compute_once(const ShaderInfo* cs, uint32_t x, uint32_t y, uint32_t z);
 

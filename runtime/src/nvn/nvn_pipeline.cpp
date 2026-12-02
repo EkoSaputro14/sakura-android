@@ -709,7 +709,10 @@ PipelineKey canonical_key(const PipelineKey& in) {
     k.depth_format = in.depth_format;
     if (in.depth_format != VK_FORMAT_UNDEFINED) {
         k.depth.depth_test = in.depth.depth_test ? 1 : 0, k.depth.depth_write = in.depth.depth_write ? 1 : 0;
-        if (in.depth.depth_test) k.depth.depth_func = in.depth.depth_func;
+        if (in.depth.depth_test) {
+            k.depth.depth_func = in.depth.depth_func;
+            if (in.depth.depth_func == 3 && !in.depth.depth_write) k.reversed_z = in.reversed_z ? 1 : 0;
+        }
         if (in.depth.stencil_test) {  // field by field: the struct has padding bytes the key compares
             k.depth.stencil_test = 1;
             for (int f = 0; f < 2; f++) {
@@ -851,10 +854,11 @@ std::unique_ptr<PipeBuild> prepare_graphics_pipeline(const PipelineKey& key, con
     ds.depthWriteEnable = has_depth && key.depth.depth_write;
     ds.depthCompareOp = vk_compare(key.depth.depth_func);
     // EQUAL after a depth pre-pass (the colour pass does not write depth) needs both passes to compute bit-identical
-    // depth; two translated shaders compiled separately by Metal do not, and Wonder's whole course colour pass was
-    // discarded (only the sky showed). LESS_OR_EQUAL keeps what EQUAL keeps for opaque geometry after a pre-pass.
+    // depth; two translated shaders compiled separately by Metal/Adreno do not, and Wonder's whole course colour pass
+    // was discarded (only the sky showed). LESS_OR_EQUAL (standard-Z) or GREATER_OR_EQUAL (reversed-Z) keeps what
+    // EQUAL keeps for opaque geometry after a pre-pass.
     if (key.depth.depth_func == 3 && !key.depth.depth_write) {
-        ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        ds.depthCompareOp = key.reversed_z ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL;
         static const bool always = std::getenv("NX_EQUAL_ALWAYS") != nullptr;  // diagnostic: EQUAL passes test nothing
         if (always) ds.depthCompareOp = VK_COMPARE_OP_ALWAYS;
     }
