@@ -13,6 +13,7 @@
 #include <cstring>
 #include <vector>
 
+#include "nvn_pipeline.h"
 #include "nvn_vk.h"
 #include "platform.h"
 #include "touch_layout.h"
@@ -407,7 +408,15 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     Upload ubo = upload_alloc(kOverlayBytes, 256);
     std::memset(ubo.ptr, 0, kOverlayBytes);
     std::memcpy(static_cast<uint8_t*>(ubo.ptr) + 16 * kOverlayMax, kFont, sizeof kFont);
-    VkDescriptorImageInfo ii{g.sampler, src.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkImageView src_view = src.view;
+    const bool sc_srgb = g.format == VK_FORMAT_R8G8B8A8_SRGB || g.format == VK_FORMAT_B8G8R8A8_SRGB;
+    if (!sc_srgb && src.mutable_format) {
+        if (src.format == VK_FORMAT_R8G8B8A8_SRGB)
+            src_view = attachment_view(src, 0, 0, VK_FORMAT_R8G8B8A8_UNORM);
+        else if (src.format == VK_FORMAT_B8G8R8A8_SRGB)
+            src_view = attachment_view(src, 0, 0, VK_FORMAT_B8G8R8A8_UNORM);
+    }
+    VkDescriptorImageInfo ii{g.sampler, src_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorBufferInfo bi{ubo.buffer, ubo.offset, kOverlayBytes};
     VkWriteDescriptorSet w[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
     w[0].dstSet = set, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
