@@ -59,6 +59,17 @@ bool image_supported(VkImageCreateInfo& ci, uint32_t nvn_format) {
     return false;
 }
 
+uint32_t share_format(uint32_t f) {
+    switch (f) {
+        case 0x37:
+        case 0x38: return 0x25;  // RGBA8_UNORM / RGBX8 / RGBA8_SRGB
+        case 0x99:
+        case 0x9b:
+        case 0x9c: return 0x9a;  // BGRA8_UNORM / BGRX8 / BGRA8_SRGB
+        default: return f;
+    }
+}
+
 }  // namespace
 
 // The VkImage behind an NVN texture, made on first use. NVN texture targets (GL order): 0 1D, 1 2D, 2 3D, 3 1D array,
@@ -114,7 +125,7 @@ GpuImage* image_of(uint64_t guest) {
     // With them, the shadow map and the UI's text strips were sampled as stale uploads (#46). Env: bisecting.
     static const bool key_swizzle = std::getenv("NX_KEY_SWIZZLE") != nullptr;
     if (!key_swizzle) swizzle = 0;
-    StorageKey key{t->memory, t->format, t->width, t->height, t->depth, t->levels, t->target, t->samples, swizzle};
+    StorageKey key{t->memory, share_format(t->format), t->width, t->height, t->depth, t->levels, t->target, t->samples, swizzle};
     static const bool share = std::getenv("NX_NO_IMAGE_SHARE") == nullptr;  // bisecting
     // An R8 image widened for alpha-from-red keeps its own.
     static const bool old_rule = std::getenv("NX_SHARE_NO_POOL_SWIZZLE") != nullptr;  // bisecting
@@ -282,6 +293,17 @@ void transition(VkCommandBuffer cb, GpuImage& img, VkImageLayout to) {
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
                            nullptr, 1, &b);
     img.layout = to;
+}
+
+uint32_t share_format(uint32_t f) {
+    switch (f) {
+        case 0x37:
+        case 0x38: return 0x25;  // RGBA8_UNORM / RGBX8 / RGBA8_SRGB
+        case 0x99:
+        case 0x9b:
+        case 0x9c: return 0x9a;  // BGRA8_UNORM / BGRX8 / BGRA8_SRGB
+        default: return f;
+    }
 }
 
 }  // namespace nx::nvn

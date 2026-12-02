@@ -37,6 +37,8 @@ struct CommandBuffer : Object {
     uint64_t command_base = 0, control_base = 0;  // usage before this recording
     uint64_t command_memory = 0;                  // the memory added last: its GPU address (see AddCommandMemory)
     uint64_t command_pool = 0;                    // its NVNmemoryPool*
+    uint64_t chunk_gen = 0;                       // incremented on AddCommandMemory so lists in the same chunk never evict each other
+    bool is_recording = false;
 };
 
 constexpr uint64_t kCommandBytes = 16, kControlBytes = 4;  // per recorded command
@@ -59,6 +61,7 @@ struct HandleEntry {
     uint64_t cb = 0;                // the NVNcommandBuffer* it was recorded in
     double t = 0;                   // seconds since the first list, when it was recorded
     uint64_t calls = 0;             // lookups (replays and submits)
+    uint64_t chunk_gen = 0;
 };
 uint64_t g_cross_pool_drops = 0;  // lists dropped by a list recorded in another pool (only with NX_CMD_REGION_OLD)
 
@@ -168,7 +171,17 @@ void CommandBufferBeginRecording(CPU& c) {
     if (auto* cb = get<CommandBuffer>(c.x[0])) {
         std::lock_guard lk(cb->lock);
         cb->recording = std::make_shared<CmdList>();
+        cb->is_recording = true;
     }
+}
+
+void CommandBufferIsRecording(CPU& c) {
+    if (auto* cb = get<CommandBuffer>(c.x[0])) {
+        std::lock_guard lk(cb->lock);
+        c.x[0] = cb->is_recording ? 1 : 0;
+        return;
+    }
+    c.x[0] = 0;
 }
 
 void AddCommandMemory(CPU& c) {  // (cmd, const NVNmemoryPool*, ptrdiff_t offset, size_t size)
@@ -178,6 +191,7 @@ void AddCommandMemory(CPU& c) {  // (cmd, const NVNmemoryPool*, ptrdiff_t offset
         cb->command_base = 0;
         cb->command_memory = command_memory_address(c.x[1], c.x[2]);
         cb->command_pool = c.x[1];
+        cb->chunk_gen++;
     }
 }
 
@@ -217,16 +231,21 @@ bool skinned_program(uint64_t program) {
 
 void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
     std::shared_ptr<CmdList> list = std::make_shared<CmdList>();
-    uint64_t start = 0, end = 0, pool = 0;
+    uint64_t start = 0, end = 0, pool = 0, chunk_gen = 0;
+    bool clamped = true;
     const uint64_t cb_guest = c.x[0];
     if (auto* cb = get<CommandBuffer>(c.x[0])) {
         std::lock_guard lk(cb->lock);
         size_t n = cb->recording->cmds.size() + 1;  // + the end of the list, so even an empty one used something
+        chunk_gen = cb->chunk_gen;
+        uint64_t cap = cb->command_size > 64 ? cb->command_size - 64 : 0;
+        clamped = (cb->command_memory == 0 || cb->command_size <= 64 || cb->command_base >= cap);
         start = cb->command_memory + cb->command_base;
         pool = cb->command_pool;
         cb->command_base = used(cb->command_size, cb->command_base, n, kCommandBytes);
         end = std::max(cb->command_memory + cb->command_base, start + 1);
         cb->control_base = used(cb->control_size, cb->control_base, n, kControlBytes);
+        cb->is_recording = false;
         list.swap(cb->recording);
     }
     list->epoch = current_epoch();
@@ -267,26 +286,32 @@ void CommandBufferEndRecording(CPU& c) {  // NVNcommandHandle
     {
         std::lock_guard lk(g_handles_lock);
         uint64_t now = ++g_handle_clock;
-        // Older lists recorded over these bytes are gone.
-        auto r = g_regions.lower_bound(start);
-        if (r != g_regions.begin()) --r;
-        while (r != g_regions.end() && r->first < end) {
-            if (r->second.first > start) {
-                if (auto old = g_handles.find(r->second.second); old != g_handles.end()) {
-                    if (old->second.pool != pool && ++g_cross_pool_drops <= 5)
-                        log("nvn: list %llx (pool %llx) dropped by list %llx recorded in pool %llx",
-                            (unsigned long long)old->first, (unsigned long long)old->second.pool, (unsigned long long)h,
-                            (unsigned long long)pool);
-                    note_drop(old->first, old->second, h, start, end, pool, cb_guest);
-                    g_handles.erase(old);
+        if (!clamped && end > start) {
+            // Older lists recorded over these bytes are gone.
+            auto r = g_regions.lower_bound(start);
+            if (r != g_regions.begin()) --r;
+            while (r != g_regions.end() && r->first < end) {
+                if (r->second.first > start) {
+                    if (auto old = g_handles.find(r->second.second); old != g_handles.end()) {
+                        if (old->second.cb == cb_guest && old->second.chunk_gen == chunk_gen) {
+                            ++r;
+                            continue;
+                        }
+                        if (old->second.pool != pool && ++g_cross_pool_drops <= 5)
+                            log("nvn: list %llx (pool %llx) dropped by list %llx recorded in pool %llx",
+                                (unsigned long long)old->first, (unsigned long long)old->second.pool, (unsigned long long)h,
+                                (unsigned long long)pool);
+                        note_drop(old->first, old->second, h, start, end, pool, cb_guest);
+                        g_handles.erase(old);
+                    }
+                    r = g_regions.erase(r);
+                } else {
+                    ++r;
                 }
-                r = g_regions.erase(r);
-            } else {
-                ++r;
             }
+            g_regions[start] = {end, h};
         }
-        g_regions[start] = {end, h};
-        g_handles[h] = {list, now, 0, start, end, pool, cb_guest, seconds_now(), 0};
+        g_handles[h] = {list, now, 0, start, end, pool, cb_guest, seconds_now(), 0, chunk_gen};
         g_handle_order.push_back({h, now});
         // The safety net (see handles_old): over the limit of live lists, the oldest not called since they were
         // queued go. The queue's entries of lists already dropped are compacted away when they outnumber the live.
@@ -328,8 +353,8 @@ void SetRenderTargets(CPU& c) {
     Cmd cmd{Cmd::SetRenderTargets};
     uint32_t n = std::min<uint32_t>(uint32_t(c.x[1]), 8);
     cmd.n = n;
-    for (uint32_t k = 0; k < n && c.x[2]; k++) cmd.a[k] = ld<uint64_t>(c.x[2] + 8 * k);
-    cmd.a[8] = c.x[4];  // depth/stencil
+    for (uint32_t k = 0; k < n && c.x[2]; k++) cmd.a[k] = canonical_texture(ld<uint64_t>(c.x[2] + 8 * k));
+    cmd.a[8] = canonical_texture(c.x[4]);  // depth/stencil
     // The views pick the level and layer rendered to (a bloom chain renders each mip of one texture in turn).
     TargetViews tv;
     for (uint32_t k = 0; k < n && c.x[3]; k++) {
@@ -530,6 +555,7 @@ NX_HLE("nvnCommandBufferInitialize", CommandBufferInitialize);
 NX_HLE("nvnCommandBufferFinalize", CommandBufferFinalize);
 NX_HLE("nvnCommandBufferBeginRecording", CommandBufferBeginRecording);
 NX_HLE("nvnCommandBufferEndRecording", CommandBufferEndRecording);
+NX_HLE("nvnCommandBufferIsRecording", CommandBufferIsRecording);
 NX_HLE("nvnCommandBufferSetRenderTargets", SetRenderTargets);
 NX_HLE("nvnCommandBufferClearColor", ClearColor);
 NX_HLE("nvnCommandBufferClearDepthStencil", ClearDepthStencil);

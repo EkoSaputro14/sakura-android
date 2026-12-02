@@ -323,6 +323,22 @@ void GetAudioOutName(CPU& c) {
     c.x[0] = reinterpret_cast<uint64_t>(kName);
 }
 
+void GetAudioOutBufferCount(CPU& c) {
+    std::lock_guard lk(g_out_lock);
+    Out& o = out_of(c.x[0]);
+    size_t count = o.queued.size() + o.released.size();
+    for (const auto& entry : g_in_device)
+        if (entry.second == &o) count++;
+    c.x[0] = count;
+}
+
+void GetAudioOutState(CPU& c) {
+    std::lock_guard lk(g_out_lock);
+    c.x[0] = out_of(c.x[0]).started ? 0u : 1u;
+}
+
+void GetAudioDeviceOutputVolume(CPU& c) { c.v[0].f32[0] = 1.0f; }
+
 void ListAudioIns(CPU& c) { c.x[0] = 0; }
 void audio_in_fail(CPU& c) { c.x[0] = (1u << 9) | 153u; }  // audio: not found
 void zero(CPU& c) { c.x[0] = 0; }
@@ -719,8 +735,11 @@ void two(CPU& c) { c.x[0] = 2; }
 
 NX_HLE("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE", AcquireAudioDeviceNotificationForOutput);
 NX_HLE("_ZN2nn5audio25ListAudioOutputDeviceNameEPNS0_15AudioDeviceNameEi", ListAudioOutputDeviceName);
+NX_HLE("_ZN2nn5audio19ListAudioDeviceNameEPNS0_15AudioDeviceNameEi", ListAudioOutputDeviceName);
 NX_HLE("_ZN2nn5audio30GetActiveAudioOutputDeviceNameEPNS0_15AudioDeviceNameE", GetActiveAudioOutputDeviceName);
+NX_HLE("_ZN2nn5audio24GetActiveAudioDeviceNameEPNS0_15AudioDeviceNameE", GetActiveAudioOutputDeviceName);
 NX_HLE("_ZN2nn5audio26SetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameEf", zero);
+NX_HLE("_ZN2nn5audio26GetAudioDeviceOutputVolumeEPKNS0_15AudioDeviceNameE", GetAudioDeviceOutputVolume);
 NX_HLE("_ZN2nn5audio41GetActiveAudioDeviceChannelCountForOutputEv", two);
 NX_HLE("_ZN2nn5audio27InitializeAudioOutParameterEPNS0_17AudioOutParameterE", InitializeAudioOutParameter);
 NX_HLE("_ZN2nn5audio19OpenDefaultAudioOutEPNS0_8AudioOutEPNS_2os11SystemEventERKNS0_17AudioOutParameterE", OpenDefaultAudioOut);
@@ -728,6 +747,9 @@ NX_HLE("_ZN2nn5audio19OpenDefaultAudioOutEPNS0_8AudioOutERKNS0_17AudioOutParamet
 NX_HLE("_ZN2nn5audio13StartAudioOutEPNS0_8AudioOutE", StartAudioOut);
 NX_HLE("_ZN2nn5audio12StopAudioOutEPNS0_8AudioOutE", StopAudioOut);
 NX_HLE("_ZN2nn5audio13CloseAudioOutEPNS0_8AudioOutE", CloseAudioOut);
+NX_HLE("_ZN2nn5audio22GetAudioOutBufferCountEPKNS0_8AudioOutE", GetAudioOutBufferCount);
+NX_HLE("_ZN2nn5audio16GetAudioOutStateEPKNS0_8AudioOutE", GetAudioOutState);
+NX_HLE("_ZN2nn5audio13ListAudioOutsEPNS0_12AudioOutInfoEi", ListAudioOutputDeviceName);
 NX_HLE("_ZN2nn5audio21SetAudioOutBufferInfoEPNS0_14AudioOutBufferEPvmm", SetAudioOutBufferInfo);
 NX_HLE("_ZN2nn5audio28GetAudioOutBufferDataPointerEPKNS0_14AudioOutBufferE", GetAudioOutBufferDataPointer);
 NX_HLE("_ZN2nn5audio20AppendAudioOutBufferEPNS0_8AudioOutEPNS0_14AudioOutBufferE", AppendAudioOutBuffer);

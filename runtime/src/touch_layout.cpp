@@ -83,7 +83,8 @@ struct Layout {
 const Layout kLayouts[] = {
     {"wonder", kWonder, std::size(kWonder), false, kY, 0.15f, 0.72f},
     {"p5r", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},
-    {"nier", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},  // the same buttons; ControlsEditor.java has the copy
+    {"nier", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},    // the same buttons; ControlsEditor.java has the copy
+    {"sakura", kP5R, std::size(kP5R), true, 0, 0.15f, 0.76f},  // matches games/sakura/java/ControlsEditor.java
 };
 
 const Layout* layout() {

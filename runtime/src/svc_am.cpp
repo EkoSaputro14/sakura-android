@@ -77,17 +77,15 @@ std::shared_ptr<Service> common_state_getter() {
             c.push<uint32_t>(res.second);
             return 0u;
         };
-        s.cmds[61] = [](IpcCtx& c) {  // GetDefaultDisplayResolutionChangeEvent
-            c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
-            return 0u;
-        };
         s.cmds[62] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // GetHdcpAuthenticationState
-        s.cmds[63] = [](IpcCtx& c) {                                     // GetHdcpAuthenticationStateChangeEvent
-            c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
-            return 0u;
-        };
         s.cmds[80] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };  // GetOperationModeSystemInfo
         s.cmds[900] = [](IpcCtx&) { return 0u; };                        // SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled
+        // Event-returning commands (13/15/61/63 = sleep/idle/resolution/HDCP state change events).
+        for (uint32_t cmd : {13u, 15u, 61u, 63u})
+            s.cmds[cmd] = [](IpcCtx& c) {
+                c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
+                return 0u;
+            };
     });
 }
 
@@ -286,11 +284,12 @@ std::shared_ptr<Service> application_functions() {
             c.push<uint64_t>(0x5678);
             return 0u;
         };
-        s.cmds[130] = [](IpcCtx& c) {  // GetGpuErrorDetectedSystemEvent
-            c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
-            return 0u;
-        };
-        s.cmds[210] = [](IpcCtx&) { return 0u; };  // UnsetGameCardEject... (stub)
+        // Event-returning commands (130 = GetGpuErrorDetectedSystemEvent, 210 = GameCardEject/OperationMode event, etc.).
+        for (uint32_t cmd : {37u, 130u, 140u, 150u, 160u, 210u})
+            s.cmds[cmd] = [](IpcCtx& c) {
+                c.out_copy.push_back(event_handle(std::make_shared<EventState>()));
+                return 0u;
+            };
     });
 }
 

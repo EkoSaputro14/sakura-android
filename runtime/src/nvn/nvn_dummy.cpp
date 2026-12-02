@@ -1,6 +1,7 @@
 // The 1x1 stand-in images sampled where a texture has no usable image (nvn_pipeline.h). Split from nvn_pipeline.cpp
 // (700-line rule).
 #include <cstdlib>
+#include <cstring>
 #include <map>
 
 #include "nvn_pipeline.h"
@@ -64,6 +65,44 @@ VkImageView dummy_view(VkCommandBuffer cb, const ImageShape& shape) {
     }
     transition(cb, d, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return d.view;
+}
+
+VkBufferView dummy_texel_view(const ImageShape& shape) {
+    static VkBuffer buf = VK_NULL_HANDLE;
+    static VkDeviceMemory mem = VK_NULL_HANDLE;
+    if (!buf) {
+        VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bi.size = 65536;
+        bi.usage = VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
+        p_vkCreateBuffer(vk_device(), &bi, nullptr, &buf);
+        VkMemoryRequirements req{};
+        p_vkGetBufferMemoryRequirements(vk_device(), buf, &req);
+        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = memory_type(req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        p_vkAllocateMemory(vk_device(), &ai, nullptr, &mem);
+        void* p = nullptr;
+        if (p_vkMapMemory(vk_device(), mem, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS && p) {
+            std::memset(p, 0, 65536);
+            p_vkUnmapMemory(vk_device(), mem);
+        }
+        p_vkBindBufferMemory(vk_device(), buf, mem, 0);
+    }
+    VkFormat fmt = shape.component == ScalarType::Sint   ? VK_FORMAT_R32G32B32A32_SINT
+                   : shape.component == ScalarType::Uint ? VK_FORMAT_R32G32B32A32_UINT
+                                                         : VK_FORMAT_R32G32B32A32_SFLOAT;
+    static std::map<VkFormat, VkBufferView> views;
+    auto& v = views[fmt];
+    if (!v) {
+        VkBufferViewCreateInfo vi{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO};
+        vi.buffer = buf;
+        vi.format = fmt;
+        vi.offset = 0;
+        vi.range = VK_WHOLE_SIZE;
+        p_vkCreateBufferView(vk_device(), &vi, nullptr, &v);
+    }
+    return v;
 }
 
 }  // namespace nx::nvn

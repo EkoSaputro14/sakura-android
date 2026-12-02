@@ -227,6 +227,9 @@ struct Texture : Object {
     ~Texture();  // nvn_vk.cpp: the image is freed once the GPU is done with it
 };
 
+// Resolves a guest NVNtexture* to the initialized Texture key when the game bitwise-copied NVNtexture structs.
+uint64_t canonical_texture(uint64_t guest);
+
 struct Window : Object {
     std::vector<uint64_t> textures;  // guest NVNtexture*
     int active = 0, next = 0, interval = 1;

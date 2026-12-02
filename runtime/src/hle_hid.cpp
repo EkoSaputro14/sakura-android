@@ -335,6 +335,24 @@ void GetSixAxisSensorStates(CPU& c) {
     }
 }
 
+void GetNpadJoyHoldTypeDetail(CPU& c) {
+    if (c.x[0]) st<int32_t>(c.x[0], 0);  // NpadJoyHoldType_Vertical
+    c.x[0] = 0;
+}
+
+void GetSupportedNpadStyleSet(CPU& c) { c.x[0] = kStyleFullKey; }
+
+void GetNpadControllerColor1(CPU& c) {
+    if (c.x[0]) std::memset(reinterpret_cast<void*>(c.x[0]), 0, 8);
+    c.x[0] = 0;
+}
+
+void GetNpadControllerColor2(CPU& c) {
+    if (c.x[0]) std::memset(reinterpret_cast<void*>(c.x[0]), 0, 8);
+    if (c.x[1]) std::memset(reinterpret_cast<void*>(c.x[1]), 0, 8);
+    c.x[0] = 0;
+}
+
 }  // namespace
 
 NX_HLE("_ZN2nn3hid14InitializeNpadEv", noop);
@@ -385,5 +403,65 @@ NX_HLE("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19SixA
 NX_HLE("_ZN2nn3hid17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", noop);
 NX_HLE("_ZN2nn3hid34ResetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleE", noop);
 NX_HLE("_ZN2nn3hid28SetNpadJoyAssignmentModeDualERKj", noop);
+NX_HLE("_ZN2nn3hid18GetNpadJoyHoldTypeEv", zero);
+NX_HLE("_ZN2nn3hid6detail18GetNpadJoyHoldTypeEPNS0_15NpadJoyHoldTypeE", GetNpadJoyHoldTypeDetail);
+NX_HLE("_ZN2nn3hid24GetSupportedNpadStyleSetEv", GetSupportedNpadStyleSet);
+NX_HLE("_ZN2nn3hid29GetNpadHandheldActivationModeEv", zero);
+NX_HLE("_ZN2nn3hid29SetNpadHandheldActivationModeENS0_26NpadHandheldActivationModeE", noop);
+NX_HLE("_ZN2nn3hid24GetNpadCommunicationModeEv", zero);
+NX_HLE("_ZN2nn3hid24SetNpadCommunicationModeENS0_21NpadCommunicationModeE", noop);
+NX_HLE("_ZN2nn3hid22GetNpadControllerColorEPNS0_19NpadControllerColorERKj", GetNpadControllerColor1);
+NX_HLE("_ZN2nn3hid22GetNpadControllerColorEPNS0_19NpadControllerColorES2_RKj", GetNpadControllerColor2);
+NX_HLE("_ZN2nn3hid19GetPlayerLedPatternERKj", zero);
+NX_HLE("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", GetNpadState);
+NX_HLE("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", GetNpadState);
+NX_HLE("_ZN2nn3hid17InitializeGestureEv", noop);
+NX_HLE("_ZN2nn3hid17InitializeGestureEii", noop);
+NX_HLE("_ZN2nn3hid16GetGestureStatesEPNS0_12GestureStateEi", zero);
+NX_HLE("_ZN2nn3hid21InitializeTouchScreenEii", noop);
+NX_HLE("_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE", one);
+NX_HLE("_ZN2nn3hid28IsSixAxisSensorFusionEnabledERKNS0_19SixAxisSensorHandleE", zero);
+NX_HLE("_ZN2nn3hid25EnableSixAxisSensorFusionERKNS0_19SixAxisSensorHandleEb", noop);
+NX_HLE("_ZN2nn3hid25GetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleE", zero);
+NX_HLE("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE", noop);
+NX_HLE("_ZN2nn3hid32GetSixAxisSensorFusionParametersEPfS1_RKNS0_19SixAxisSensorHandleE", noop);
+NX_HLE("_ZN2nn3hid32SetSixAxisSensorFusionParametersERKNS0_19SixAxisSensorHandleEff", noop);
+NX_HLE("_ZN2nn3hid41IsFirmwareUpdateAvailableForSixAxisSensorERKNS0_19SixAxisSensorHandleE", zero);
+NX_HLE("_ZN2nn3hid23GetActualVibrationValueEPNS0_14VibrationValueERKNS0_21VibrationDeviceHandleE", noop);
+
+#define NX_TOUCH_STATE_HLE(N) \
+    NX_HLE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", GetTouchScreenState)
+#define NX_TOUCH_STATES_HLE(N) \
+    NX_HLE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", GetTouchScreenStates)
+NX_TOUCH_STATE_HLE(2);
+NX_TOUCH_STATES_HLE(2);
+NX_TOUCH_STATE_HLE(3);
+NX_TOUCH_STATES_HLE(3);
+NX_TOUCH_STATE_HLE(4);
+NX_TOUCH_STATES_HLE(4);
+NX_TOUCH_STATE_HLE(5);
+NX_TOUCH_STATES_HLE(5);
+NX_TOUCH_STATE_HLE(6);
+NX_TOUCH_STATES_HLE(6);
+NX_TOUCH_STATE_HLE(7);
+NX_TOUCH_STATES_HLE(7);
+NX_TOUCH_STATE_HLE(8);
+NX_TOUCH_STATES_HLE(8);
+NX_TOUCH_STATE_HLE(9);
+NX_TOUCH_STATES_HLE(9);
+NX_TOUCH_STATE_HLE(10);
+NX_TOUCH_STATES_HLE(10);
+NX_TOUCH_STATE_HLE(11);
+NX_TOUCH_STATES_HLE(11);
+NX_TOUCH_STATE_HLE(12);
+NX_TOUCH_STATES_HLE(12);
+NX_TOUCH_STATE_HLE(13);
+NX_TOUCH_STATES_HLE(13);
+NX_TOUCH_STATE_HLE(14);
+NX_TOUCH_STATES_HLE(14);
+NX_TOUCH_STATE_HLE(15);
+NX_TOUCH_STATES_HLE(15);
+#undef NX_TOUCH_STATE_HLE
+#undef NX_TOUCH_STATES_HLE
 
 }  // namespace nx

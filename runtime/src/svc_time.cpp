@@ -68,6 +68,12 @@ std::shared_ptr<KSharedMemory> time_shared_memory() {
                 st<uint64_t>(v + 16, kSourceLo);
                 st<uint64_t>(v + 24, kSourceHi);
             }
+        // ContinuousAdjustmentTimePoint (0xd0, SDK 19+): u32 counter, pad, value[2] {0x38 bytes; uuid at +0x28}
+        for (int k = 0; k < 2; k++) {
+            uint64_t v = p + 0xd8 + k * 0x38;
+            st<uint64_t>(v + 0x28, kSourceLo);
+            st<uint64_t>(v + 0x30, kSourceHi);
+        }
         return s;
     }();
     return shm;

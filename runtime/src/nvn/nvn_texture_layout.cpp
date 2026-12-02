@@ -9,6 +9,7 @@
 // 64-byte aligned in width and block-aligned in height. Pre-tiled data (BNTX) is laid out the same way, so the
 // sizes must not come out smaller than the real driver's.
 #include <algorithm>
+#include <array>
 
 #include "nvn.h"
 
@@ -45,18 +46,54 @@ uint64_t format_table() {
             log("nvn: format table at %s", describe(m->base + off).c_str());
             return m->base + off;
         }
-    log("nvn: format table not found: every format taken as 1x1, 4 bytes");
+    log("nvn: sdk format table not found; using built-in NVN format table");
     return 0;
+}
+
+FormatInfo fallback_format_info(uint32_t format) {
+    if (format >= 0x79 && format <= 0x94) {
+        static constexpr std::array<std::pair<uint32_t, uint32_t>, 14> kAstcBlocks = {{
+            {4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6},
+            {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12},
+        }};
+        uint32_t idx = format <= 0x86 ? (format - 0x79) : (format - 0x87);
+        auto [bw, bh] = kAstcBlocks[idx];
+        return {bw, bh, 16};
+    }
+    if (format >= 0x41 && format <= 0x50) {
+        bool b8 = format == 0x41 || format == 0x42 || format == 0x45 || format == 0x46 ||
+                  format == 0x49 || format == 0x4a;
+        return {4, 4, b8 ? 8u : 16u};
+    }
+    if ((format >= 0x01 && format <= 0x04) || format == 0x31) return {1, 1, 1};
+    if ((format >= 0x05 && format <= 0x09) || (format >= 0x0d && format <= 0x10) ||
+        format == 0x32 || (format >= 0x39 && format <= 0x3c) || (format >= 0x95 && format <= 0x98))
+        return {1, 1, 2};
+    if (format >= 0x19 && format <= 0x1c) return {1, 1, 3};
+    if ((format >= 0x0a && format <= 0x0c) || (format >= 0x11 && format <= 0x15) ||
+        (format >= 0x25 && format <= 0x28) || (format >= 0x33 && format <= 0x35) ||
+        format == 0x37 || format == 0x38 || (format >= 0x3d && format <= 0x40) ||
+        (format >= 0x99 && format <= 0x9c))
+        return {1, 1, 4};
+    if (format >= 0x1d && format <= 0x21) return {1, 1, 6};
+    if ((format >= 0x16 && format <= 0x18) || (format >= 0x29 && format <= 0x2d) || format == 0x36)
+        return {1, 1, 8};
+    if (format >= 0x22 && format <= 0x24) return {1, 1, 12};
+    if (format >= 0x2e && format <= 0x30) return {1, 1, 16};
+    static bool logged[0x100] = {};
+    if (format < 0x100 && !logged[format]) {
+        logged[format] = true;
+        log("nvn: unknown format %#x in built-in layout table, defaulting to 1x1 4 bytes", format);
+    }
+    return {1, 1, 4};
 }
 
 FormatInfo format_info(uint32_t format) {
     static const uint64_t table = format_table();
-    FormatInfo f;
-    if (!table || format >= kFormatCount) return f;
+    if (!table || format >= kFormatCount) return fallback_format_info(format);
     const uint32_t* e = reinterpret_cast<const uint32_t*>(table + uint64_t(format) * kFormatEntry);
     uint32_t bw = e[2] & 0xFF, bh = (e[2] >> 8) & 0xFF, bytes = e[4] & 0xFF;
-    if (bw && bh && bytes) f = {bw, bh, bytes};
-    return f;
+    return (bw && bh && bytes) ? FormatInfo{bw, bh, bytes} : fallback_format_info(format);
 }
 
 uint32_t div_up(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
@@ -80,15 +117,19 @@ Layout compute(CPU& c, uint64_t builder) {
     uint32_t levels = std::max<uint32_t>(1, uint32_t(driver(c, "nvnTextureBuilderGetLevels", {builder})));
     uint32_t samples = std::max<uint32_t>(1, uint32_t(driver(c, "nvnTextureBuilderGetSamples", {builder})));
     uint32_t stride = uint32_t(driver(c, "nvnTextureBuilderGetStride", {builder}));
+    uint32_t flags = uint32_t(driver(c, "nvnTextureBuilderGetFlags", {builder}));
     // A cube map's six faces are layers its builder's depth does not count (nvnTextureBuilderSetSize2D); the SDK
     // driver sizes six. With one, NieR's environment cube maps were refused at upload (storage for one face, the
     // layout needing six) and stayed empty: the flight units and the enemies, lit by them, came out black.
     if (driver(c, "nvnTextureBuilderGetTarget", {builder}) == 8 && depth < 6) depth = 6;  // NVN_TEXTURE_TARGET_CUBEMAP
     FormatInfo f = format_info(format);
     Layout l;
-    if (stride) {  // linear (pitch) texture
-        l.size = uint64_t(stride) * div_up(height, f.block_h) * depth;
-        l.alignment = 0x100;
+    uint32_t linear_align = (flags & 0x40) ? 0x80u : 0x20u;
+    if (stride || (flags & 0x50)) {  // linear (pitch) texture: sdk+0x4cd000 returns 0x20 or 0x80 alignment
+        uint32_t rows = div_up(height, f.block_h);
+        uint64_t row_bytes = stride ? uint64_t(stride) : ((uint64_t(div_up(width, f.block_w)) * f.bytes + linear_align - 1) & ~uint64_t(linear_align - 1));
+        l.size = row_bytes * rows * depth;
+        l.alignment = linear_align;
         return l;
     }
     uint64_t layer = 0;
@@ -104,7 +145,7 @@ Layout compute(CPU& c, uint64_t builder) {
     uint64_t block = 512ull * bh0;  // one block: 64 bytes x 8 rows x block height
     layer = (layer + block - 1) / block * block;
     l.size = layer * depth * samples;
-    l.alignment = block;
+    l.alignment = 0x200;  // sdk+0x4cd000: uncompressed block-linear alignment is 512 bytes
     return l;
 }
 

@@ -279,8 +279,10 @@ void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHa
         submitted++;
         if (auto l = command_list(ld<uint64_t>(c.x[2] + 8 * k)))
             lists.push_back(std::move(l));
-        else if (++missing <= 5)
-            log("nvn: submitted handle %llx is unknown", (unsigned long long)ld<uint64_t>(c.x[2] + 8 * k));
+        else if (++missing <= 10) {
+            uint64_t h = ld<uint64_t>(c.x[2] + 8 * k);
+            log("nvn: submitted handle %llx is unknown (%s)", (unsigned long long)h, explain_handle(h).c_str());
+        }
     }
     static const bool trace_lists = std::getenv("NX_NVN_LISTS") != nullptr;
     if (trace_lists && g_presents > 900 && g_presents < 905)

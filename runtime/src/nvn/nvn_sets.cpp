@@ -301,6 +301,7 @@ struct Descriptors {
     std::vector<uint8_t> set_index;  // the set of each write (its dstSet is filled when the set is known)
     std::vector<VkDescriptorBufferInfo> buffers;
     std::vector<VkDescriptorImageInfo> images;
+    std::vector<VkBufferView> texel_views;
     std::vector<SetWrite> key;  // scratch for the set cache
     uint64_t dynamic = 0;              // set 0 bindings given a dynamic offset (ProgramLayout::dynamic)
     uint32_t dynamic_offset[64] = {};  // their ring offsets, by binding
@@ -355,6 +356,8 @@ void resolve_sets(const ProgramLayout& layout) {
             else if (w.pImageInfo)
                 e.a = handle_bits(w.pImageInfo->imageView), e.b = handle_bits(w.pImageInfo->sampler),
                 e.c = uint64_t(w.pImageInfo->imageLayout);
+            else if (w.pTexelBufferView)
+                e.a = handle_bits(*w.pTexelBufferView), e.b = 0, e.c = 0;
             for (uint64_t v : {uint64_t(e.binding) << 32 | e.type, e.a, e.b, e.c})
                 h = (h ^ v) * 0x100000001B3ull, h ^= h >> 31;
             d.key.push_back(e);
@@ -410,7 +413,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
     if (draw_slow(kSlowScratch))
         d = Descriptors{};
     else
-        d.writes.clear(), d.set_index.clear(), d.buffers.clear(), d.images.clear();
+        d.writes.clear(), d.set_index.clear(), d.buffers.clear(), d.images.clear(), d.texel_views.clear();
     d.dynamic = 0;
     const bool every_set = draw_slow(kSlowEmptySets), shared = !draw_slow(kSlowUploads), cached = set_cache_on();
     for (int k = 0; k < 4; k++) d.sets[k] = every_set ? descriptor_set(layout.sets[k]) : VK_NULL_HANDLE;
@@ -423,7 +426,8 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
     auto& writes = d.writes;
     auto& buffers = d.buffers;
     auto& images = d.images;
-    buffers.reserve(1024), images.reserve(1024), writes.reserve(2048);  // pointers into them are kept
+    auto& texel_views = d.texel_views;
+    buffers.reserve(1024), images.reserve(1024), texel_views.reserve(512), writes.reserve(2048);  // pointers into them are kept
     float vw = g_state.has_viewport ? float(g_state.viewport[2]) : 1280.0f;
     float vh = g_state.has_viewport ? float(g_state.viewport[3]) : 720.0f;
     if (g_uw_wide && g_state.has_viewport) {  // NX_ULTRAWIDE: the viewport the shaders see is the widened one
@@ -545,18 +549,23 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
     for (size_t k = 0; k < t.bindings.size(); k++) {
         auto [s, b] = t.bindings[k];
         const ResolvedTexture r = k < t.resolved.size() ? t.resolved[k] : ResolvedTexture{};
-        VkDescriptorImageInfo ii{};
-        ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout)
-                                 : dummy_view(cb, b->image);
-        ii.sampler = r.vk_sampler ? r.vk_sampler : sampler_for(r.sampler, b->image.depth, g_state.depth.depth_test);
-        images.push_back(ii);
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = set_of(2);
         w.dstBinding = b->binding;
         w.descriptorCount = 1;
         w.descriptorType = VkDescriptorType(b->type);
-        w.pImageInfo = &images.back();
+        if (b->type == DescriptorType::UniformTexelBuffer || b->type == DescriptorType::StorageTexelBuffer) {
+            texel_views.push_back(dummy_texel_view(b->image));
+            w.pTexelBufferView = &texel_views.back();
+        } else {
+            VkDescriptorImageInfo ii{};
+            ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            ii.imageView = r.texture ? sampled_view(cb, r.texture, b->image, &r.view, &ii.imageLayout)
+                                     : dummy_view(cb, b->image);
+            ii.sampler = r.vk_sampler ? r.vk_sampler : sampler_for(r.sampler, b->image.depth, g_state.depth.depth_test);
+            images.push_back(ii);
+            w.pImageInfo = &images.back();
+        }
         writes.push_back(w);
     }
     for (const ShaderInfo* s : shaders) {
@@ -570,16 +579,21 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             SamplerInfo si;
             ViewInfo view;
             if (handle) texture_for(handle & 0xFFFFF, texture, si, &view);
-            VkDescriptorImageInfo ii{};
-            ii.imageView = storage_view(cb, texture, b.image, texture ? &view : nullptr);
-            ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            images.push_back(ii);
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = set_of(3);
             w.dstBinding = b.binding;
             w.descriptorCount = 1;
             w.descriptorType = VkDescriptorType(b.type);
-            w.pImageInfo = &images.back();
+            if (b.type == DescriptorType::UniformTexelBuffer || b.type == DescriptorType::StorageTexelBuffer) {
+                texel_views.push_back(dummy_texel_view(b.image));
+                w.pTexelBufferView = &texel_views.back();
+            } else {
+                VkDescriptorImageInfo ii{};
+                ii.imageView = storage_view(cb, texture, b.image, texture ? &view : nullptr);
+                ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+                images.push_back(ii);
+                w.pImageInfo = &images.back();
+            }
             writes.push_back(w);
         }
     }

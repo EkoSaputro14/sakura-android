@@ -38,7 +38,7 @@ void CopyTextureToTexture(CPU& c) {
     }
     info.flags = uint32_t(c.x[7]);
     Cmd cmd{Cmd::CopyTextureToTexture};
-    cmd.a[0] = c.x[1], cmd.a[1] = c.x[4];
+    cmd.a[0] = canonical_texture(c.x[1]), cmd.a[1] = canonical_texture(c.x[4]);
     record(c.x[0], cmd, &info, sizeof info);
 }
 
@@ -59,7 +59,7 @@ void CopyBufferToTexture(CPU& c) {
     for (int k = 0; k < 6; k++) info.dst[k] = c.x[4] ? ld<int32_t>(c.x[4] + 4ull * k) : 0;
     info.flags = uint32_t(c.x[5]);
     Cmd cmd{Cmd::CopyBufferToTexture};
-    cmd.a[0] = c.x[1], cmd.a[1] = c.x[2];
+    cmd.a[0] = c.x[1], cmd.a[1] = canonical_texture(c.x[2]);
     record(c.x[0], cmd, &info, sizeof info);
 }
 
@@ -75,7 +75,7 @@ void ClearTexture(CPU& c) {
     info.view = read_view(c, c.x[2]);
     for (int k = 0; k < 6; k++) info.region[k] = c.x[3] ? ld<int32_t>(c.x[3] + 4ull * k) : 0;
     Cmd cmd{Cmd::ClearTexture};
-    cmd.a[0] = c.x[1];
+    cmd.a[0] = canonical_texture(c.x[1]);
     for (int k = 0; k < 4; k++) cmd.f[k] = c.x[4] ? ld<float>(c.x[4] + 4ull * k) : 0.0f;
     cmd.mask = uint32_t(c.x[5]);
     record(c.x[0], cmd, &info, sizeof info);

@@ -21,6 +21,13 @@ std::recursive_mutex& gpu_lock();  // nvn_vk.cpp
 
 namespace {
 
+constexpr uint64_t kTextureMagic = 0x54584E564E313031ull;  // "101NVNXT" in LE: marks initialized NVNtexture structs
+
+bool is_guest_tex_ptr(uint64_t p) {
+    constexpr uint64_t kMinGuest = kModuleBase < kAliasBase ? kModuleBase : kAliasBase;
+    return p >= kMinGuest && p < kKernelBase + kKernelSize && (p & 7) == 0 && (p < kThunkBase || p >= kThunkBase + kThunkSize);
+}
+
 std::mutex g_gpu_lock;
 std::map<uint64_t, MemoryPool*> g_pools_by_gpu;  // gpu start -> pool
 std::atomic<uint64_t> g_pools_generation{1};     // bumped with every change of the map, under g_gpu_lock
@@ -33,6 +40,15 @@ uint64_t gpu_alloc(uint64_t size) {
     uint64_t a = g_gpu_next;
     g_gpu_next = (a + size + 0x1FFFF) & ~0xFFFFull;  // 64 KiB aligned, a guard gap between pools
     return a;
+}
+
+uint64_t canonical_texture(uint64_t guest) {
+    if (!guest || !is_guest_tex_ptr(guest)) return guest;
+    if (ld<uint64_t>(guest) == kTextureMagic) {
+        uint64_t orig = ld<uint64_t>(guest + 8);
+        if (orig && orig != guest && get<Texture>(orig)) return orig;
+    }
+    return guest;
 }
 
 void pool_register(MemoryPool* p) {
@@ -375,6 +391,10 @@ void TextureInitialize(CPU& c) {  // NVNboolean (NVNtexture*, const NVNtextureBu
         pool_textures()[t.pool].insert(guest);
         publish_locked(guest, std::move(fresh));
     }
+    if (is_guest_tex_ptr(guest)) {
+        st<uint64_t>(guest, kTextureMagic);
+        st<uint64_t>(guest + 8, guest);
+    }
     c.x[0] = 1;
 }
 
@@ -450,6 +470,10 @@ void TextureFinalize(CPU& c) {
     auto guard = reinit_guard();
     uint64_t guest = c.x[0];
     if (trace_textures()) log("nvn: texture %llx finalized", (unsigned long long)guest);
+    if (is_guest_tex_ptr(guest) && ld<uint64_t>(guest) == kTextureMagic && ld<uint64_t>(guest + 8) == guest) {
+        st<uint64_t>(guest, 0);
+        st<uint64_t>(guest + 8, 0);
+    }
     static const bool old = texture_race_old();
     {
         std::lock_guard lk(objects_lock());
@@ -554,7 +578,8 @@ void release_kept(uint64_t key) {
 // Strided form (+ ptrdiff_t rowStride, ptrdiff_t imageStride). NVNcopyRegion: {int x, y, z, width, height, depth}.
 // The driver would swizzle the texels into the texture's memory; we keep them for the GPU image instead.
 void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
-    auto* t = get<Texture>(c.x[0]);
+    uint64_t tex = canonical_texture(c.x[0]);
+    auto* t = get<Texture>(tex);
     uint64_t region = c.x[2], data = c.x[3];
     if (!t || !region || !data) return;
     ViewInfo v = read_view(c, c.x[1]);
@@ -575,10 +600,10 @@ void write_texels(CPU& c, uint64_t row_stride, uint64_t image_stride) {
                         reinterpret_cast<const void*>(data + z * image_stride + r * row_stride), row);
     static std::map<uint64_t, uint64_t> counts;
     std::lock_guard lk(objects_lock());
-    uint64_t n = ++counts[c.x[0]];
+    uint64_t n = ++counts[tex];
     if (n == 1 || n == 100 || n == 1000)
         log("nvn: WriteTexels #%llu into %llx (%ux%u fmt %#x): %ux%ux%u at %u,%u,%u level %u", (unsigned long long)n,
-            (unsigned long long)c.x[0], t->width, t->height, t->format, w.w, w.h, w.d, w.x, w.y, w.z, w.level);
+            (unsigned long long)tex, t->width, t->height, t->format, w.w, w.h, w.d, w.x, w.y, w.z, w.level);
     t->writes.push_back(std::move(w));
     t->has_writes.store(true, std::memory_order_release);
 }
@@ -587,10 +612,10 @@ void TextureWriteTexels(CPU& c) { write_texels(c, 0, 0); }
 void TextureWriteTexelsStrided(CPU& c) { write_texels(c, c.x[4], c.x[5]); }
 void TextureFlushTexels(CPU&) {}  // coherent: the writes above are what matters
 
-#define NX_TEXTURE_GETTER(fn, field)          \
-    void fn(CPU& c) {                         \
-        auto* t = get<Texture>(c.x[0]);       \
-        c.x[0] = t ? uint64_t(t->field) : 0;  \
+#define NX_TEXTURE_GETTER(fn, field)                       \
+    void fn(CPU& c) {                                      \
+        auto* t = get<Texture>(canonical_texture(c.x[0])); \
+        c.x[0] = t ? uint64_t(t->field) : 0;               \
     }
 NX_TEXTURE_GETTER(TextureGetWidth, width)
 NX_TEXTURE_GETTER(TextureGetHeight, height)
@@ -625,15 +650,16 @@ void TexturePoolRegister(CPU& c) {
     // The view may pick levels or layers (a bloom chain samples one mip of its target) and override the swizzle
     // (a font atlas in R8 is registered with alpha = R).
     ViewInfo v = read_view(c, c.x[3]);
+    uint64_t tex = canonical_texture(c.x[2]);
     if (trace_textures()) {
-        auto* tt = get<Texture>(c.x[2]);
+        auto* tt = get<Texture>(tex);
         log("nvn: pool %llx id %#x = texture %llx (memory %llx %ux%u) view %llx: levels %u+%u layers %u+%u swizzle %08x "
-            "format %#x", (unsigned long long)c.x[0], uint32_t(c.x[1]), (unsigned long long)c.x[2],
+            "format %#x", (unsigned long long)c.x[0], uint32_t(c.x[1]), (unsigned long long)tex,
             (unsigned long long)(tt ? tt->memory : 0), tt ? tt->width : 0, tt ? tt->height : 0, (unsigned long long)c.x[3],
             v.base_level, v.levels, v.min_layer, v.layers, v.swizzle, v.format);
     }
     if (v.swizzle)
-        if (auto* t = get<Texture>(c.x[2])) t->pool_swizzle = v.swizzle;
+        if (auto* t = get<Texture>(tex)) t->pool_swizzle = v.swizzle;
     if (auto* d = get<DescriptorPool>(c.x[0])) {
         std::lock_guard lk(objects_lock());
         uint32_t id = uint32_t(c.x[1]);
@@ -643,13 +669,13 @@ void TexturePoolRegister(CPU& c) {
         if (auto it = d->views.find(id); it != d->views.end()) before.has_view = true, before.view = it->second;
         note_pool_change(c.x[0], id, before);
         uint64_t old = before.texture;
-        d->textures[id] = c.x[2];
+        d->textures[id] = tex;
         if (auto s = d->snapshots.find(uint32_t(c.x[1])); s != d->snapshots.end()) drop_snapshot(s->second);
-        if (uint64_t snap = make_snapshot(c.x[2])) d->snapshots[uint32_t(c.x[1])] = snap;
-        auto& slots = g_registered[c.x[2]];  // re-registered every frame: keep each slot once
+        if (uint64_t snap = make_snapshot(tex)) d->snapshots[uint32_t(c.x[1])] = snap;
+        auto& slots = g_registered[tex];  // re-registered every frame: keep each slot once
         std::pair<uint64_t, uint32_t> slot{c.x[0], uint32_t(c.x[1])};
         if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
-        if (old && old != c.x[2]) release_kept(old);
+        if (old && old != tex) release_kept(old);
         // A view setting only a base level, first layer or format counts too (it was dropped: level 0 sampled).
         if (v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format)
             d->views[uint32_t(c.x[1])] = v;

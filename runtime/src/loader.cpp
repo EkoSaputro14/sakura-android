@@ -311,8 +311,10 @@ void load_modules(const ModuleInfo* const* mods, size_t count, const std::string
             f.read(reinterpret_cast<char*>(mi->base), std::streamsize(image));
             if (uint64_t(f.gcount()) != image) fatal("%s: expected %llx bytes", path.c_str(), (unsigned long long)image);
         }
-        vm_set(mi->base + mi->text, mi->text_size, kMemCode, 5);
-        vm_set(mi->base + mi->ro, mi->ro_size, kMemCode, 1);
+        uint64_t text_span = mi->ro > mi->text ? mi->ro - mi->text : ((mi->text_size + 0xFFF) & ~0xFFFull);
+        uint64_t ro_span = mi->data > mi->ro ? mi->data - mi->ro : ((mi->ro_size + 0xFFF) & ~0xFFFull);
+        vm_set(mi->base + mi->text, text_span, kMemCode, 5);
+        vm_set(mi->base + mi->ro, ro_span, kMemCode, 1);
         vm_set(mi->base + mi->data, size - mi->data, kMemCodeData, 3);
 
         LoadedModule lm{mi, mi->base, size, mi->func_count ? new Fn[mi->text_size / 4]() : nullptr};

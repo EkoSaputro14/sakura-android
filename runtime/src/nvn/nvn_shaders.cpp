@@ -13,8 +13,12 @@
 #include <cstring>
 
 #ifndef NX_SHADERS_STANDALONE
+#include <filesystem>
 #include <memory>
 #include <mutex>
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#endif
 
 #include <nx/runtime.h>
 
@@ -220,6 +224,82 @@ bool read_whole(const std::string& path, std::string& out) {
     return ok;
 }
 
+#if defined(__ANDROID__)
+bool translate_missing_shader(const std::string& dir, const std::string& hash, const uint8_t* code, uint32_t code_size,
+                              const uint8_t* ctrl, std::unordered_map<std::string, std::string>& resources) {
+    using HarnessMain = int (*)(int, const char**);
+    static HarnessMain harness = []() -> HarnessMain {
+        void* lib = dlopen("libspirvharness.so", RTLD_NOW);
+        return lib ? reinterpret_cast<HarnessMain>(dlsym(lib, "spirv_harness_main")) : nullptr;
+    }();
+    if (!harness) return false;
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path base(std::u8string_view(reinterpret_cast<const char8_t*>(dir.data()), dir.size()));
+    fs::path jit = base / ".jit" / hash;
+    fs::path in_group = jit / "sakura";
+    fs::path out_dir = jit / "out";
+    fs::remove_all(jit, ec);
+    fs::create_directories(in_group, ec);
+    fs::create_directories(out_dir, ec);
+
+    std::string code_name = "code_" + hash + ".bin";
+    std::string ctrl_name = "ctrl_" + hash + ".bin";
+    if (FILE* f = plat::fopen_utf8((in_group / code_name).string(), "wb")) {
+        std::fwrite(code, 1, code_size, f);
+        std::fclose(f);
+    }
+    if (FILE* f = plat::fopen_utf8((in_group / ctrl_name).string(), "wb")) {
+        std::fwrite(ctrl, 1, 0x880, f);
+        std::fclose(f);
+    }
+    if (FILE* f = plat::fopen_utf8((in_group / "manifest.tsv").string(), "w")) {
+        const char* stage = (rd32(code) == 0x12345679u) ? "compute" : "graphics";
+        std::fprintf(f, "source\tid\tstage\tname\tprogram\tkind\tidx\tvar\tsize\tconst\thash\tcode\tctrl\n");
+        std::fprintf(f, "runtime\t%s\t%s\t0\t0\t%s\t0\t0\t%u\t0\t%s\t%s\t%s\n",
+                     hash.c_str(), stage, stage, code_size, hash.c_str(), code_name.c_str(), ctrl_name.c_str());
+        std::fclose(f);
+    }
+
+    std::string jit_s = jit.string(), out_s = out_dir.string();
+    const char* args[] = {"--batch", jit_s.c_str(), "--out", out_s.c_str(), "--jobs", "1", "--no-val"};
+    int rc = harness(int(sizeof args / sizeof args[0]), args);
+    bool ok = false;
+    fs::path spv_src = out_dir / (hash + ".spv");
+    fs::path spv_dst = base / (hash + ".spv");
+    if (rc == 0 && fs::is_regular_file(spv_src, ec)) {
+        fs::rename(spv_src, spv_dst, ec);
+        if (ec) {
+            ec.clear();
+            fs::copy_file(spv_src, spv_dst, fs::copy_options::overwrite_existing, ec);
+        }
+        ok = fs::is_regular_file(spv_dst, ec);
+        std::string tsv;
+        if (ok && read_whole((out_dir / "results.tsv").string(), tsv)) {
+            parse_results_tsv(tsv, resources);
+            size_t nl = tsv.find('\n');
+            if (nl != std::string::npos && nl + 1 < tsv.size()) {
+                std::string row = tsv.substr(nl + 1);
+                fs::path master_tsv = base / "results.tsv";
+                bool has_master = fs::is_regular_file(master_tsv, ec) && fs::file_size(master_tsv, ec) > 0;
+                if (FILE* f = plat::fopen_utf8(master_tsv.string(), has_master ? "ab" : "wb")) {
+                    if (!has_master) {
+                        std::string hdr = tsv.substr(0, nl + 1);
+                        std::fwrite(hdr.data(), 1, hdr.size(), f);
+                    }
+                    std::fwrite(row.data(), 1, row.size(), f);
+                    std::fclose(f);
+                }
+            }
+        }
+    }
+    fs::remove_all(jit, ec);
+    log("nvn: jit translated missing shader %s -> %s", hash.c_str(), ok ? "ok" : "failed");
+    return ok;
+}
+#endif
+
 struct Cache {
     std::mutex lock;
     std::unordered_map<std::string, std::unique_ptr<ShaderInfo>> by_hash;  // null: no usable .spv (logged once)
@@ -267,7 +347,12 @@ const ShaderInfo* shader_for(uint64_t code_host, uint64_t control) {
     }
     std::unique_ptr<ShaderInfo>& slot = k.by_hash[hash];
     std::string bytes;
-    if (!read_whole(dir + hash + ".spv", bytes) || bytes.size() % 4 || bytes.empty()) {
+    bool loaded = read_whole(dir + hash + ".spv", bytes) && bytes.size() % 4 == 0 && !bytes.empty();
+#if defined(__ANDROID__)
+    if (!loaded && translate_missing_shader(dir, hash, code, c.code_size, ctrl, k.resources))
+        loaded = read_whole(dir + hash + ".spv", bytes) && bytes.size() % 4 == 0 && !bytes.empty();
+#endif
+    if (!loaded) {
         log("nvn: shader %s (code %#x bytes, control %llx): no %s%s.spv", hash.c_str(), c.code_size,
             (unsigned long long)control, dir.c_str(), hash.c_str());
         if (std::getenv("NX_DUMP_SHADER_MISSES")) {  // for translating shaders the offline inventory missed
